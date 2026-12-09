@@ -1,0 +1,9 @@
+{
+  "name": "Villa Pazroom Podomoro Golf View",
+  "short_name": "Pazroom",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f8f5ef",
+  "theme_color": "#0f2a22",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
