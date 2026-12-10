@@ -1,5 +1,5 @@
 /* =========================================================
-   Villa Pazroom — admin panel styles
+   sewavillapuncak_paz — admin panel styles
    ========================================================= */
 :root {
   --g900: #0b1f19; --g800: #0f2a22; --g700: #17392e; --g600: #24503f; --g50: #eef4f1;
@@ -392,3 +392,13 @@ a.stat:hover { transform: translateY(-2px); box-shadow: 0 10px 26px -12px rgba(1
   .subtabs { flex-wrap: wrap; overflow: visible; }
   .subtabs button { padding: .5rem .8rem; }
 }
+
+/* ---------- Villa feature checkboxes ---------- */
+.checks { display: flex; flex-wrap: wrap; gap: .5rem; }
+.check-pill {
+  display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .8rem; border-radius: 99px; cursor: pointer;
+  border: 1px solid var(--line, #d9d4c9); background: #fff; font-size: .88rem; font-weight: 500;
+}
+.check-pill:has(input:checked) { background: var(--gold-l); border-color: var(--gold); }
+.check-pill input { width: 16px; height: 16px; accent-color: var(--gold-d); margin: 0; }
+.grid > .tip { grid-column: 1 / -1; }

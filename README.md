@@ -1,25 +1,27 @@
-# Villa Pazroom Podomoro Golf View — Website + Admin Panel
+# sewavillapuncak_paz — Sewa Villa di Puncak Bogor (Website + Admin Panel)
 
-Website villa premium satu halaman dengan **admin panel** untuk mengelola konten, harga, galeri, dan reservasi. Dibuat untuk **Vercel**: HTML/CSS/JS murni di sisi depan dan Vercel Serverless Functions di sisi server, tanpa framework.
+Website satu halaman untuk sewa villa rombongan & keluarga di kawasan Puncak (Cisarua, Tugu Selatan, Megamendung), dengan **admin panel** untuk mengelola daftar villa, teks, dan reservasi. Pemesanan lewat WhatsApp, tanpa pembayaran online dan tanpa harga di website. Dibuat untuk **Vercel**: HTML/CSS/JS murni di sisi depan dan Vercel Functions di sisi server, tanpa framework.
 
-- **Website**: `/`. Halaman di-render di server dari data admin, jadi Google selalu membaca konten terbaru. Hasilnya di-cache CDN agar tetap cepat.
+- **Website**: `/`. Urutan bagian: Hero (`#top`), Tentang (`#tentang`), Daftar villa + filter (`#villa`), Fasilitas (`#fasilitas`), Area & wisata (`#lokasi`), Cara pesan (`#cara`), Formulir (`#pesan`), FAQ (`#faq`), penutup, dan footer. Halaman di-render di server dari data admin dan di-cache CDN.
+- **Formulir** memvalidasi tanggal secara langsung, menampilkan jumlah malam, lalu membuka `wa.me/6285129427471` dengan pesan yang sudah terisi. Pesanan juga tercatat di admin → Reservasi.
 - **Admin panel**: `/admin`, dilindungi password.
 
 ## Fitur admin panel
 
 | Menu | Isi |
 |---|---|
-| **Ringkasan** | Sapaan, peringatan jika ada pesanan baru, angka penting (permintaan baru, check-in 7 hari, pendapatan bulan ini), tamu yang akan datang, dan daftar langkah "Mulai di sini" |
-| **Reservasi** | Pesanan dari form website. Ada tombol langkah berikutnya (Konfirmasi pesanan → Tandai sudah bayar → Tandai selesai), *Balas via WhatsApp*, catatan internal, pencarian, filter status, urutan, dan unduh Excel (CSV) |
-| **Kamar & Harga** | Kartu kamar berisi foto dan harga. Klik *Edit* untuk membuka panel samping berisi nama, kapasitas, harga hari biasa/akhir pekan, dan foto; lalu *Simpan* |
-| **Galeri Foto** | Unggah banyak foto sekaligus (seret & lepas; otomatis diperkecil), keterangan, kategori, ukuran, dan urutan |
-| **Teks & Konten** | Sub-tab Bagian atas, Angka unggulan, Tentang kami, Fasilitas (pilih ikon), Lokasi, Tanya jawab, dan Penutup. Masing-masing punya tautan *Lihat di website* |
-| **Kontak & Pengaturan** | Nomor WhatsApp (dengan pratinjau dan tombol tes), email, Instagram, alamat & peta, jam check-in/out, judul & deskripsi Google (penghitung karakter dan pratinjau hasil pencarian) |
-| **Panduan** | Langkah demi langkah: menangani pesanan, mengubah harga, mengganti foto, arti status, dan cara ganti password |
+| **Ringkasan** | Pesanan baru, check-in 7 hari ke depan, jumlah tamu bulan ini, tamu yang akan datang, dan daftar langkah "Mulai di sini" |
+| **Reservasi** | Pesanan dari formulir website: villa, tanggal, jumlah tamu, catatan. Alur status (Konfirmasi → Sudah bayar → Selesai), catatan internal, pencarian, filter, dan unduh Excel (CSV) |
+| **Daftar Villa** | Kartu villa. *Edit* membuka panel berisi nama, area, kamar tidur, kamar mandi, maksimal tamu (boleh kosong), fasilitas (centang), keterangan, dan foto |
+| **Teks & Konten** | Sub-tab Bagian atas, Tentang kami, Fasilitas, Area & wisata, Pembayaran & pembatalan, Tanya jawab, dan Penutup |
+| **Kontak & Pengaturan** | Nomor WhatsApp, email, Instagram, titik peta, jam check-in/out, judul & deskripsi Google |
+| **Panduan** | Langkah demi langkah memakai admin panel |
 
-Setiap perubahan memunculkan bar **"Ada perubahan yang belum disimpan"**. Klik **Simpan**, dan website ikut berubah dalam ±30 detik. Di HP, admin memakai navigasi bawah (Ringkasan, Reservasi, Kamar, Galeri, Lainnya).
+Setiap perubahan memunculkan bar **"Ada perubahan yang belum disimpan"**. Klik **Simpan**, dan website ikut berubah dalam ±30 detik.
 
-Setiap pesanan dari form website tetap dikirim ke **WhatsApp 0851-2942-7471** seperti biasa. Bedanya, sekarang pesanan itu juga tercatat di menu Reservasi.
+**Data villa yang belum diketahui dibiarkan kosong.** Website lalu menulis "Detail kamar & kapasitas via admin", tidak mengarang angka. Villa tanpa kapasitas tidak muncul di filter "20+ orang" / "30+ orang".
+
+**Foto ilustrasi:** foto bawaan (Unsplash, tema pegunungan, kabut, dan pinus) otomatis diberi label "Foto ilustrasi". Foto yang diunggah lewat admin dianggap foto asli dan tampil tanpa label.
 
 ## Publish ke Vercel (langkah demi langkah)
 
@@ -47,7 +49,7 @@ Butuh Node.js 20 atau lebih baru.
 ```bash
 npm install
 npm run dev      # website: http://localhost:5173  ·  admin: http://localhost:5173/admin
-npm run check    # cek sintaks semua file + uji render halaman
+npm run check    # cek sintaks + uji render halaman + aturan konten (10 villa, kata terlarang, label form)
 ```
 
 Tanpa variabel Redis/Blob, data lokal disimpan di folder `.data/` dan foto di `uploads/`. Keduanya tidak ikut di-commit. Password admin lokal adalah `admin123`. Untuk menggantinya, salin `.env.example` menjadi `.env.local` lalu isi `ADMIN_PASSWORD`.
@@ -61,7 +63,7 @@ api/bookings.js    POST (publik) · GET/PATCH/DELETE (admin)  reservasi
 api/auth.js        login / logout / status sesi
 api/upload.js      unggah foto → Vercel Blob
 api/seo.js         /robots.txt & /sitemap.xml dinamis
-lib/defaults.js    konten awal (dipakai sampai admin menyimpan perubahan)
+lib/defaults.js    konten awal + data 10 villa (dipakai sampai admin menyimpan perubahan)
 lib/page.js        template HTML website
 lib/validate.js    validasi & pembersihan data dari admin
 lib/store.js       penyimpanan: Upstash Redis atau file lokal
@@ -77,12 +79,11 @@ vercel.json        rewrite & header keamanan
 - Sesi admin memakai cookie `HttpOnly`, `Secure`, dan `SameSite=Strict` yang ditandatangani HMAC, berlaku 7 hari. Jika password diganti, semua sesi lama otomatis keluar.
 - Login dikunci 15 menit setelah 8 kali password salah dari IP yang sama.
 - Semua aksi admin memerlukan header khusus sebagai perlindungan CSRF.
-- Form publik dilengkapi honeypot anti-bot, batas 10 permintaan per jam per IP, dan validasi di server. Harga dihitung ulang di server, tidak memakai angka dari browser.
+- Form publik dilengkapi honeypot anti-bot, batas 10 permintaan per jam per IP, dan validasi di server. Tanggal yang sudah lewat dan villa yang tidak dikenal ditolak di server.
 - Semua konten di-escape saat render, dan URL `javascript:` ditolak.
 - `/admin` dan `/api` tidak diindeks mesin pencari.
 
 ## Catatan
 
-- **Foto bawaan masih contoh dari Unsplash.** Ganti dengan foto asli villa lewat Admin → Galeri, Kamar & Harga, dan Konten.
-- Data bawaan (harga, statistik 4.9/5, jarak, kebijakan FAQ) adalah contoh. Sesuaikan lewat admin.
-- Foto yang dihapus dari galeri tidak otomatis terhapus dari Vercel Blob. Bersihkan sesekali di Vercel → Storage → Blob bila perlu.
+- Konten tersimpan memiliki nomor versi (`version: 2`). Konten dari desain lama (Podomoro Golf View) otomatis diabaikan sehingga teks lama tidak muncul kembali.
+- Foto yang dihapus tidak otomatis terhapus dari Vercel Blob. Bersihkan sesekali di Vercel → Storage → Blob bila perlu.

@@ -1,8 +1,8 @@
 {
-  "name": "villa-pazroom-podomoro-golf-view",
+  "name": "sewavillapuncak-paz",
   "version": "1.0.0",
   "private": true,
-  "description": "Website & admin panel Villa Pazroom Podomoro Golf View (Vercel).",
+  "description": "Website & admin panel sewavillapuncak_paz — sewa villa di Puncak Bogor (Vercel).",
   "type": "module",
   "scripts": {
     "dev": "node serve.mjs",

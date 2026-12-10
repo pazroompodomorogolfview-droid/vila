@@ -1,9 +1,9 @@
 {
-  "name": "Villa Pazroom Podomoro Golf View",
-  "short_name": "Pazroom",
+  "name": "sewavillapuncak_paz · Sewa Villa di Puncak Bogor",
+  "short_name": "Villa Puncak",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f8f5ef",
-  "theme_color": "#0f2a22",
+  "background_color": "#FFF8F2",
+  "theme_color": "#0B281E",
   "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

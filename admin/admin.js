@@ -1,5 +1,5 @@
 /* =========================================================
-   Villa Pazroom — admin panel (vanilla JS, no dependencies)
+   sewavillapuncak_paz — admin panel (vanilla JS, no dependencies)
    ========================================================= */
 (() => {
   'use strict';
@@ -7,7 +7,6 @@
   /* =================== helpers =================== */
   const $ = (s, c = document) => c.querySelector(s);
   const $$ = (s, c = document) => [...c.querySelectorAll(s)];
-  const rupiah = (n) => 'Rp' + Math.round(Number(n) || 0).toLocaleString('id-ID');
   const parseISO = (iso) => { const [y, m, d] = iso.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
   const fmtDate = (iso, opt = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) => (iso ? parseISO(iso).toLocaleDateString('id-ID', opt) : '');
   const fmtDateTime = (iso) => new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -121,8 +120,7 @@
     { tab: 'ringkasan', label: 'Ringkasan', icon: IC.home, sub: 'Gambaran singkat reservasi dan hal yang perlu dikerjakan.' },
     { tab: 'reservasi', label: 'Reservasi', icon: IC.cal, sub: 'Permintaan menginap yang masuk dari form website.', badge: true },
     { group: 'Isi website' },
-    { tab: 'kamar', label: 'Kamar & Harga', icon: IC.bed, sub: 'Tipe kamar, harga per malam, kapasitas, dan fotonya.' },
-    { tab: 'galeri', label: 'Galeri Foto', icon: IC.img, sub: 'Foto-foto yang tampil di bagian Galeri website.' },
+    { tab: 'villa', label: 'Daftar Villa', icon: IC.bed, sub: 'Nama, area, kamar, kapasitas, fasilitas, dan foto setiap villa.' },
     { tab: 'konten', label: 'Teks & Konten', icon: IC.text, sub: 'Tulisan, fasilitas, lokasi, dan tanya-jawab di website.' },
     { tab: 'pengaturan', label: 'Kontak & Pengaturan', icon: IC.gear, sub: 'Nomor WhatsApp, alamat, jam check-in, dan tampilan di Google.' },
     { group: 'Bantuan' },
@@ -134,7 +132,7 @@
     $('#side-nav').replaceChildren(...NAV.map((n) => (n.group
       ? h('div.nav-group', n.group)
       : h('a', { href: `#${n.tab}`, 'data-tab': n.tab }, svg(n.icon), n.label, n.badge && h('b.badge', { 'data-badge': '' })))));
-    const short = { ringkasan: 'Ringkasan', reservasi: 'Reservasi', kamar: 'Kamar', galeri: 'Galeri' };
+    const short = { ringkasan: 'Ringkasan', reservasi: 'Reservasi', villa: 'Villa', konten: 'Konten' };
     $('#bottom-nav').replaceChildren(
       ...Object.entries(short).map(([t, label]) => h('a', { href: `#${t}`, 'data-tab': t }, svg(TAB[t].icon), label, TAB[t].badge && h('b.badge', { 'data-badge': '' }))),
       h('button', { type: 'button', onclick: () => document.body.classList.add('menu-open') }, svg(IC.menu), 'Lainnya'),
@@ -148,7 +146,7 @@
     $$('[data-tab]').forEach((a) => a.classList.toggle('active', a.dataset.tab === state.tab));
     $('#page-title').textContent = TAB[state.tab].label;
     $('#page-sub').textContent = TAB[state.tab].sub;
-    document.title = `${TAB[state.tab].label} — Admin Pazroom`;
+    document.title = `${TAB[state.tab].label} — Admin sewavillapuncak_paz`;
     document.body.classList.remove('menu-open');
     render(true);
   }
@@ -309,6 +307,9 @@
         return wrap(h('textarea', { rows: def.rows || 4, value: obj[def.k] ?? '', placeholder: def.placeholder, maxLength: def.max, oninput: (e) => { set(e.target.value); updCounter(); } }));
       case 'number':
         return wrap(h('input', { type: 'number', inputMode: 'numeric', min: def.min ?? 0, value: obj[def.k] ?? 0, oninput: (e) => set(Number(e.target.value)) }));
+      case 'optnum': // empty = not known yet (null)
+        return wrap(h('input', { type: 'number', inputMode: 'numeric', min: 1, value: obj[def.k] ?? '', placeholder: def.placeholder || 'Belum ada',
+          oninput: (e) => set(e.target.value === '' ? null : Math.max(1, Math.round(Number(e.target.value)) || 1)) }));
       case 'money': {
         const fmt = () => (Number(obj[def.k]) || 0).toLocaleString('id-ID');
         return wrap(h('div.money', h('input', { inputMode: 'numeric', value: fmt(),
@@ -421,24 +422,28 @@
       return true;
     } catch (err) { toast(err.message, true); return false; }
   }
+  const villaOf = (b) => b.villaName || b.roomName || '-';
+  /** WhatsApp link to the guest — only when a phone number is known (the website form does not ask for it). */
   function guestWa(b) {
-    const msg = `Halo ${b.name}, terima kasih sudah memesan di Villa Pazroom Podomoro Golf View.\n\nKamar: ${b.roomName}\nCheck-in: ${fmtDate(b.checkin)}\nCheck-out: ${fmtDate(b.checkout)} (${b.nights} malam)\nTamu: ${b.guests} orang\nEstimasi: ${rupiah(b.estimate)}\n\n`;
+    if (!b.phone) return null;
+    const msg = `Halo ${b.name}, terima kasih sudah menghubungi ${state.content.settings.siteName}.\n\nVilla: ${villaOf(b)}\nCheck-in: ${fmtDate(b.checkin)}\nCheck-out: ${fmtDate(b.checkout)} (${b.nights} malam)\nTamu: ${b.guests} orang\n\n`;
     return `https://wa.me/${waNumber(b.phone)}?text=${encodeURIComponent(msg)}`;
   }
   function bookingCard(b) {
     const next = NEXT[b.status];
+    const wa = guestWa(b);
     return h(`article.bk${b.status === 'baru' ? '.is-baru' : ''}`,
       h('div.bk-head',
         h('div.who', h('b', b.name), h(`span.st.st-${b.status}`, b.status), h('br'),
-          h('a', { href: guestWa(b), target: '_blank', rel: 'noopener', title: 'Chat via WhatsApp' }, waPretty(b.phone))),
-        h('div.amt', h('b', rupiah(b.estimate)), h('small', `estimasi · ${b.nights} malam`))),
+          wa ? h('a', { href: wa, target: '_blank', rel: 'noopener', title: 'Chat via WhatsApp' }, waPretty(b.phone)) : h('small.help', 'Cari chat tamu ini di WhatsApp admin')),
+        h('div.amt', h('b', `${b.nights} malam`), h('small', `${b.guests} tamu`))),
       h('div.bk-info',
-        h('div', h('span', 'Kamar'), h('b', b.roomName)),
+        h('div', h('span', 'Villa'), h('b', villaOf(b))),
         h('div', h('span', 'Tanggal menginap'), h('b', `${fmtDate(b.checkin, { day: 'numeric', month: 'short' })} → ${fmtDate(b.checkout, { day: 'numeric', month: 'short', year: 'numeric' })}`)),
         h('div', h('span', 'Jumlah tamu'), h('b', `${b.guests} orang`))),
       b.notes && h('div.bk-note', h('b', 'Pesan tamu: '), b.notes),
       h('div.bk-act',
-        h('a.btn.sm.wa', { href: guestWa(b), target: '_blank', rel: 'noopener' }, svg(IC.wa), 'Balas via WhatsApp'),
+        wa && h('a.btn.sm.wa', { href: wa, target: '_blank', rel: 'noopener' }, svg(IC.wa), 'Balas via WhatsApp'),
         next && h('button.btn.sm.green', { onclick: async () => { if (await patchBooking(b, { status: next[0] }, `Status: ${cap(next[0])}`)) render(); } }, `✓ ${next[1]}`),
         h('span.spacer'),
         h('label', 'Status',
@@ -458,40 +463,45 @@
           onchange: (e) => patchBooking(b, { adminNote: e.target.value }, 'Catatan disimpan.') })));
   }
   function exportCsv(list) {
-    const cols = [['createdAt', 'Masuk'], ['status', 'Status'], ['name', 'Nama'], ['phone', 'WhatsApp'], ['roomName', 'Kamar'], ['checkin', 'Check-in'], ['checkout', 'Check-out'], ['nights', 'Malam'], ['guests', 'Tamu'], ['estimate', 'Estimasi'], ['notes', 'Pesan tamu'], ['adminNote', 'Catatan internal']];
+    const cols = [['createdAt', 'Masuk'], ['status', 'Status'], ['name', 'Nama'], ['phone', 'WhatsApp'], ['villa', 'Villa'], ['checkin', 'Check-in'], ['checkout', 'Check-out'], ['nights', 'Malam'], ['guests', 'Tamu'], ['notes', 'Catatan tamu'], ['adminNote', 'Catatan internal']];
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const csv = [cols.map((c) => q(c[1])).join(','), ...list.map((b) => cols.map(([k]) => q(b[k])).join(','))].join('\n');
-    const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })), download: `reservasi-pazroom-${todayISO()}.csv` });
+    const csv = [cols.map((c) => q(c[1])).join(','), ...list.map((b) => cols.map(([k]) => q(k === 'villa' ? villaOf(b) : b[k])).join(','))].join('\n');
+    const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })), download: `reservasi-villa-${todayISO()}.csv` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  /* =================== room editor (drawer) =================== */
-  function openRoomEditor(index) {
+  /* =================== villa editor (drawer) =================== */
+  const isIllustration = (src) => /images\.unsplash\.com/.test(src || '');
+  function openVillaEditor(index) {
     const isNew = index == null;
-    const room = isNew
-      ? { id: '', name: '', tag: '', featured: false, maxGuests: 2, bed: '', size: '', description: '', weekday: 500000, weekend: 600000, image: '' }
-      : structuredClone(state.content.rooms[index]);
+    const villa = isNew
+      ? { id: '', name: '', area: 'Puncak, Bogor', bedrooms: null, bathrooms: null, capacity: null, features: [], description: '', image: '' }
+      : structuredClone(state.content.villas[index]);
+    const features = state.meta.features || {};
+    const featureBoxes = h('div.fld.full', h('span', 'Fasilitas villa (tampil sebagai lencana)'),
+      h('div.checks', Object.entries(features).map(([k, text]) => h('label.check-pill',
+        h('input', { type: 'checkbox', checked: villa.features.includes(k), onchange: (e) => {
+          villa.features = e.target.checked ? [...villa.features, k] : villa.features.filter((x) => x !== k);
+        } }), text))),
+      h('small', '"Kolam renang" juga dipakai untuk filter "Ada kolam renang" di website.'));
     const body = grid(
-      label('Informasi kamar'),
-      field({ k: 'name', label: 'Nama kamar', placeholder: 'mis. Studio Golf View', full: true }, room),
-      field({ k: 'description', label: 'Deskripsi singkat', type: 'textarea', rows: 3, full: true, ideal: 160, help: '1–2 kalimat tentang keunggulan kamar ini.' }, room),
-      field({ k: 'maxGuests', label: 'Maksimal tamu', type: 'number', min: 1, help: 'Form booking menolak jumlah tamu di atas angka ini.' }, room),
-      field({ k: 'bed', label: 'Tempat tidur', placeholder: 'mis. 1 Queen bed' }, room),
-      field({ k: 'size', label: 'Luas kamar', placeholder: 'mis. 24 m²' }, room),
-      field({ k: 'tag', label: 'Label di foto (opsional)', placeholder: 'mis. Paling populer' }, room),
-      field({ k: 'featured', label: 'Jadikan kamar unggulan', help: 'Kartu kamar diberi bingkai emas agar lebih menonjol.', type: 'checkbox', full: true }, room),
-      label('Harga per malam'),
-      field({ k: 'weekday', label: 'Hari biasa', type: 'money', help: 'Malam Minggu s/d Kamis.' }, room),
-      field({ k: 'weekend', label: 'Akhir pekan', type: 'money', help: 'Malam Jumat & Sabtu.' }, room),
-      label('Foto kamar'),
-      field({ k: 'image', label: 'Foto utama kamar', type: 'image', help: 'Gunakan foto lanskap yang terang. Otomatis diperkecil.' }, room),
+      label('Informasi villa'),
+      field({ k: 'name', label: 'Nama villa', placeholder: 'mis. Villa Dinar 2', full: true }, villa),
+      field({ k: 'area', label: 'Area / alamat singkat', placeholder: 'mis. Jl. Ciburial Km 85, Tugu, Cisarua', full: true }, villa),
+      tip('Kosongkan angka yang belum pasti. Website akan menulis <b>"Detail kamar &amp; kapasitas via admin"</b> dan tidak mengarang data.'),
+      field({ k: 'bedrooms', label: 'Kamar tidur', type: 'optnum' }, villa),
+      field({ k: 'bathrooms', label: 'Kamar mandi', type: 'optnum' }, villa),
+      field({ k: 'capacity', label: 'Maksimal tamu', type: 'optnum', help: 'Dipakai untuk filter "20+ orang" dan "30+ orang".' }, villa),
+      featureBoxes,
+      field({ k: 'description', label: 'Keterangan singkat (opsional)', type: 'textarea', rows: 2, full: true, ideal: 140, help: 'Satu kalimat, mis. "Kolam renang pribadi dan aula."' }, villa),
+      label('Foto villa'),
+      field({ k: 'image', label: 'Foto utama', type: 'image', help: 'Foto yang Anda unggah tampil tanpa label. Foto contoh diberi label "Foto ilustrasi" di website.' }, villa),
     );
-    openDrawer(isNew ? 'Tambah tipe kamar' : `Edit: ${room.name}`, body, async () => {
-      if (!room.name.trim()) { toast('Nama kamar wajib diisi.', true); return false; }
-      if (!room.weekday) { toast('Harga hari biasa wajib diisi.', true); return false; }
+    openDrawer(isNew ? 'Tambah villa' : `Edit: ${villa.name}`, body, async () => {
+      if (!villa.name.trim()) { toast('Nama villa wajib diisi.', true); return false; }
       const backup = JSON.stringify(state.content);
-      if (isNew) state.content.rooms.push(room); else state.content.rooms[index] = room;
+      if (isNew) state.content.villas.push(villa); else state.content.villas[index] = villa;
       const ok = await saveContent();
       if (!ok) { state.content = JSON.parse(backup); markDirty(); }
       render();
@@ -507,38 +517,38 @@
       const fresh = bs.filter((b) => b.status === 'baru');
       const upcoming = bs.filter((b) => b.status !== 'batal' && b.checkin >= today).sort((a, b) => a.checkin.localeCompare(b.checkin));
       const thisWeek = upcoming.filter((b) => b.checkin <= week);
-      const revenue = bs.filter((b) => ['dikonfirmasi', 'lunas', 'selesai'].includes(b.status) && b.checkin.startsWith(month)).reduce((s, b) => s + b.estimate, 0);
+      const monthGuests = bs.filter((b) => ['dikonfirmasi', 'lunas', 'selesai'].includes(b.status) && b.checkin.startsWith(month)).reduce((s, b) => s + (Number(b.guests) || 0), 0);
       const hr = new Date().getHours();
       const greet = hr < 11 ? 'Selamat pagi' : hr < 15 ? 'Selamat siang' : hr < 18 ? 'Selamat sore' : 'Selamat malam';
       const showStatus = (s) => () => { state.filter.status = s; go('reservasi'); };
       const stat = (ic, cls, label, value, note, onclick) => h('a.stat', { href: '#reservasi', onclick: (e) => { e.preventDefault(); onclick(); } },
         h(`span.ic${cls ? '.' + cls : ''}`, svg(ic)), h('span', label), h('strong', value), h('small', note));
       const s = state.content.settings;
-      const usesSamplePhotos = /images\.unsplash\.com/.test(state.content.hero.image);
+      const samplePhotos = state.content.villas.filter((v) => isIllustration(v.image)).length;
 
       return [
         h('div.greet', h('h2', `${greet} 👋`), h('p', new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))),
         fresh.length > 0 && h('div.alert', h('span.ic', svg(IC.bell)),
-          h('div', h('b', `${fresh.length} permintaan baru menunggu balasan`), h('span', 'Balas lewat WhatsApp, lalu klik "Konfirmasi pesanan" jika kamar tersedia.')),
+          h('div', h('b', `${fresh.length} permintaan baru menunggu balasan`), h('span', 'Balas lewat WhatsApp, lalu klik "Konfirmasi pesanan" jika villa tersedia.')),
           h('button.btn.primary', { onclick: showStatus('baru') }, 'Lihat permintaan')),
         h('div.stats',
           stat(IC.bell, 'gold', 'Permintaan baru', fresh.length, 'menunggu balasan', showStatus('baru')),
           stat(IC.cal, 'blue', 'Check-in 7 hari ke depan', thisWeek.length, 'tamu akan datang', showStatus('semua')),
-          stat(IC.money, 'green', `Pendapatan ${new Date().toLocaleDateString('id-ID', { month: 'long' })}`, rupiah(revenue), 'dari pesanan terkonfirmasi', showStatus('semua')),
+          stat(IC.users, 'green', `Tamu ${new Date().toLocaleDateString('id-ID', { month: 'long' })}`, monthGuests, 'dari pesanan terkonfirmasi', showStatus('semua')),
           stat(IC.list, '', 'Total reservasi', bs.length, 'sejak awal', showStatus('semua'))),
         h('div.two',
           card({ title: 'Tamu yang akan datang', desc: 'Urut dari tanggal check-in terdekat.' },
             upcoming.length
               ? h('div.mini', upcoming.slice(0, 6).map((b) => h('a.mini-row', { href: '#reservasi' },
                 h('span.date-chip', h('b', parseISO(b.checkin).getDate()), h('i', fmtDate(b.checkin, { month: 'short' }))),
-                h('div.d', h('b', b.name), h('small', `${b.roomName} · ${b.nights} malam · ${b.guests} tamu`)),
+                h('div.d', h('b', b.name), h('small', `${villaOf(b)} · ${b.nights} malam · ${b.guests} tamu`)),
                 h(`span.st.st-${b.status}`, b.status))))
               : h('div.empty', svg(IC.cal), 'Belum ada tamu yang dijadwalkan.')),
           card({ title: 'Mulai di sini', desc: 'Langkah penting sebelum website dipromosikan.' },
             h('div.steps',
               [['pengaturan', 'Periksa nomor WhatsApp', `Pesanan dikirim ke ${waPretty(s.whatsapp)}.`],
-                ['kamar', 'Sesuaikan harga kamar', 'Cek harga hari biasa & akhir pekan.'],
-                ['galeri', 'Ganti dengan foto asli', usesSamplePhotos ? 'Saat ini masih memakai foto contoh.' : 'Tambah foto terbaru villa Anda.'],
+                ['villa', 'Lengkapi data villa', 'Isi jumlah kamar, kapasitas, dan fasilitas yang masih kosong.'],
+                ['villa', 'Ganti dengan foto asli', samplePhotos ? `${samplePhotos} villa masih memakai foto ilustrasi.` : 'Semua villa sudah memakai foto asli.'],
                 ['panduan', 'Baca panduan singkat', 'Cara menangani pesanan masuk.']]
                 .map(([t, title, desc], i) => h('a.step', { href: `#${t}` }, h('span.n', i + 1), h('div', h('b', title), h('span', desc)), svg(IC.right)))))),
       ];
@@ -551,7 +561,7 @@
       const filtered = () => {
         const q = f.q.toLowerCase().trim();
         const list = state.bookings.filter((b) => (f.status === 'semua' || b.status === f.status)
-          && (!q || `${b.name} ${b.phone} ${b.roomName}`.toLowerCase().includes(q)));
+          && (!q || `${b.name} ${b.phone || ''} ${villaOf(b)}`.toLowerCase().includes(q)));
         return f.sort === 'checkin' ? list.sort((a, b) => a.checkin.localeCompare(b.checkin)) : list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       };
       const draw = () => {
@@ -578,139 +588,89 @@
       ];
     },
 
-    kamar() {
-      const rooms = state.content.rooms;
+    villa() {
+      const villas = state.content.villas;
       const c = state.content;
+      const featureNames = state.meta.features || {};
       return [
-        tip('Harga <b>akhir pekan</b> berlaku untuk malam Jumat & Sabtu; malam lainnya memakai harga <b>hari biasa</b>. Di website tampil harga terendah sebagai "Mulai Rp…".'),
-        card({ title: `Tipe kamar (${rooms.length})`, desc: 'Klik "Edit" untuk mengubah nama, harga, kapasitas, atau foto. Urutan di sini sama dengan di website.',
-          acts: [viewLink('kamar'), h('button.btn.gold.sm', { onclick: () => openRoomEditor(null) }, svg(IC.plus), 'Tambah kamar')] },
+        tip('Harga <b>tidak</b> ditampilkan di website. Calon tamu menanyakan harga dan tanggal kosong lewat WhatsApp.'),
+        card({ title: `Villa (${villas.length})`, desc: 'Klik "Edit" untuk mengubah data villa. Urutan di sini sama dengan di website.',
+          acts: [viewLink('villa'), h('button.btn.gold.sm', { onclick: () => openVillaEditor(null) }, svg(IC.plus), 'Tambah villa')] },
         h('div.room-grid',
-          rooms.map((r, i) => h(`article.room${r.featured ? '.featured' : ''}`,
-            h('div.ph', { style: r.image ? `background-image:url("${thumbUrl(r.image)}")` : '' }, r.tag && h('span.tg', r.tag), h('span.pos', `#${i + 1}`)),
-            h('div.bd',
-              h('div', h('h3', r.name), h('p.meta', [`Maks. ${r.maxGuests} tamu`, r.bed, r.size].filter(Boolean).join(' · '))),
-              h('div.prices', h('div', h('span', 'Hari biasa'), h('b', rupiah(r.weekday))), h('div', h('span', 'Akhir pekan'), h('b', rupiah(r.weekend))))),
-            h('div.ft',
-              h('button.btn.sm.primary', { onclick: () => openRoomEditor(i) }, svg(IC.edit), 'Edit'),
-              h('button.icon-btn', { title: 'Geser ke kiri', disabled: i === 0, onclick: () => { move(rooms, i, -1); render(); } }, svg(IC.left)),
-              h('button.icon-btn', { title: 'Geser ke kanan', disabled: i === rooms.length - 1, onclick: () => { move(rooms, i, 1); render(); } }, svg(IC.right)),
-              h('button.icon-btn.danger', { title: 'Hapus kamar', onclick: () => {
-                if (rooms.length <= 1) return toast('Minimal harus ada 1 tipe kamar.', true);
-                if (!confirm(`Hapus kamar "${r.name}"? Klik Simpan setelahnya agar terhapus dari website.`)) return;
-                rooms.splice(i, 1); markDirty(); render();
-              } }, svg(IC.trash))))),
-          h('button.room.add', { onclick: () => openRoomEditor(null) }, svg(IC.plus), 'Tambah tipe kamar'))),
-        card({ title: 'Catatan di bawah daftar kamar', desc: 'Info tambahan yang tampil di bawah kartu kamar, mis. apa saja yang sudah termasuk.' },
-          grid(field({ k: 'roomsNote', label: 'Teks catatan', type: 'textarea', rows: 2, full: true }, c))),
+          villas.map((v, i) => {
+            const facts = [v.bedrooms && `${v.bedrooms} kamar`, v.bathrooms && `${v.bathrooms} kamar mandi`, v.capacity && `maks ${v.capacity} tamu`].filter(Boolean);
+            return h('article.room',
+              h('div.ph', { style: v.image ? `background-image:url("${thumbUrl(v.image)}")` : '' }, isIllustration(v.image) && h('span.tg', 'Foto ilustrasi'), h('span.pos', `#${i + 1}`)),
+              h('div.bd',
+                h('div', h('h3', v.name), h('p.meta', v.area || '-'),
+                  h('p.meta', facts.length ? facts.join(' · ') : 'Detail kamar & kapasitas belum diisi'),
+                  v.features.length > 0 && h('p.meta', v.features.map((k) => featureNames[k] || k).join(', ')))),
+              h('div.ft',
+                h('button.btn.sm.primary', { onclick: () => openVillaEditor(i) }, svg(IC.edit), 'Edit'),
+                h('button.icon-btn', { title: 'Geser ke kiri', disabled: i === 0, onclick: () => { move(villas, i, -1); render(); } }, svg(IC.left)),
+                h('button.icon-btn', { title: 'Geser ke kanan', disabled: i === villas.length - 1, onclick: () => { move(villas, i, 1); render(); } }, svg(IC.right)),
+                h('button.icon-btn.danger', { title: 'Hapus villa', onclick: () => {
+                  if (villas.length <= 1) return toast('Minimal harus ada 1 villa.', true);
+                  if (!confirm(`Hapus "${v.name}"? Klik Simpan setelahnya agar terhapus dari website.`)) return;
+                  villas.splice(i, 1); markDirty(); render();
+                } }, svg(IC.trash))));
+          }),
+          h('button.room.add', { onclick: () => openVillaEditor(null) }, svg(IC.plus), 'Tambah villa'))),
+        card({ title: 'Catatan di atas daftar villa', desc: 'Kalimat pendek di bawah judul "Daftar villa".' },
+          grid(field({ k: 'villasNote', label: 'Teks catatan', type: 'textarea', rows: 2, full: true }, c))),
       ];
     },
 
-    galeri() {
-      const g = state.content.gallery;
-      const cats = state.meta.categories || ['kamar', 'interior', 'fasilitas', 'lingkungan'];
-      const gridEl = h('div.gal');
-      const drawGrid = () => {
-        gridEl.replaceChildren(...(g.length ? g.map((item, i) => h('div.gcard',
-          h('div.ph', { style: `background-image:url("${thumbUrl(item.src)}")` }, h('span.n', `Foto ${i + 1}`)),
-          h('div.bd',
-            field({ k: 'alt', label: 'Keterangan foto', placeholder: 'mis. Kamar tidur utama' }, item),
-            h('div.row',
-              field({ k: 'category', label: 'Kategori', type: 'select', options: cats.map((k) => [k, cap(k)]) }, item),
-              field({ k: 'size', label: 'Ukuran', type: 'select', options: [['normal', 'Normal'], ['wide', 'Lebar'], ['tall', 'Tinggi']] }, item))),
-          h('div.ft',
-            h('span', h('button.icon-btn', { title: 'Geser ke kiri', disabled: i === 0, onclick: () => { move(g, i, -1); drawGrid(); } }, svg(IC.left)),
-              h('button.icon-btn', { title: 'Geser ke kanan', disabled: i === g.length - 1, onclick: () => { move(g, i, 1); drawGrid(); } }, svg(IC.right))),
-            h('button.icon-btn.danger', { title: 'Hapus foto', onclick: () => { if (confirm('Hapus foto ini dari galeri?')) { g.splice(i, 1); markDirty(); drawGrid(); } } }, svg(IC.trash)))))
-          : [h('div.empty', { style: 'grid-column:1/-1' }, svg(IC.img), 'Galeri masih kosong. Tambahkan foto di atas.')]));
-        countEl.textContent = `Foto di galeri (${g.length})`;
-      };
-      const countEl = h('h2');
-      const progress = h('p.progress');
-      const addFiles = async (files) => {
-        files = files.filter((f) => f.type.startsWith('image/'));
-        if (!files.length) return;
-        let done = 0;
-        for (const [n, f] of files.entries()) {
-          progress.textContent = `Mengunggah foto ${n + 1} dari ${files.length}…`;
-          try {
-            const src = await upload(f);
-            g.push({ src, alt: f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '), category: 'interior', size: 'normal' });
-            done++; markDirty(); drawGrid();
-          } catch (err) { toast(err.message, true); }
-        }
-        progress.textContent = done ? `✓ ${done} foto ditambahkan. Lengkapi keterangannya, lalu klik Simpan.` : '';
-      };
-      const drop = h('div.drop', {
-        ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); },
-        ondragleave: () => drop.classList.remove('over'),
-        ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]); },
-      }, svg(IC.upload), h('b', 'Seret foto ke sini'), h('span', 'atau'),
-      h('button.btn.gold', { onclick: () => pickFiles(true, addFiles) }, 'Pilih foto dari perangkat'),
-      h('small.help', 'Bisa pilih banyak foto sekaligus. Foto otomatis diperkecil agar website tetap cepat.'), progress);
-
-      const urlIn = h('input.input', { placeholder: 'https://…' });
-      const urlRow = h('div.filter-row', { style: 'margin-top:1rem' }, h('div.search', urlIn), h('button.btn.sm', { onclick: () => {
-        const v = urlIn.value.trim();
-        if (!/^https?:\/\//.test(v)) return toast('Link harus diawali https://', true);
-        g.push({ src: v, alt: '', category: 'interior', size: 'normal' }); urlIn.value = ''; markDirty(); drawGrid();
-      } }, 'Tambahkan'));
-      urlRow.hidden = true;
-      const gridCard = h('section.card',
-        h('div.card-head', h('div', countEl, h('p', 'Urutan di sini sama dengan urutan di website. "Lebar" = 2 kolom, "Tinggi" = 2 baris.')), h('div.acts', viewLink('galeri'))),
-        gridEl);
-      drawGrid();
-      return [
-        card({ title: 'Tambah foto' }, drop,
-          h('p', { style: 'margin-top:.8rem;text-align:center' }, h('button.link', { onclick: () => { urlRow.hidden = !urlRow.hidden; } }, 'atau tambahkan dari link gambar')), urlRow),
-        gridCard,
-      ];
-    },
 
     konten() {
       const c = state.content;
       const SUB = [
-        ['hero', 'Bagian atas'], ['stats', 'Angka unggulan'], ['about', 'Tentang kami'], ['facilities', 'Fasilitas'],
-        ['location', 'Lokasi'], ['faq', 'Tanya jawab'], ['cta', 'Penutup'],
+        ['hero', 'Bagian atas'], ['about', 'Tentang kami'], ['facilities', 'Fasilitas'],
+        ['location', 'Area & wisata'], ['policy', 'Pembayaran & pembatalan'], ['faq', 'Tanya jawab'], ['cta', 'Penutup'],
       ];
-      const sub = state.kontenTab;
+      const sub = SUB.some(([k]) => k === state.kontenTab) ? state.kontenTab : 'hero';
       const tabs = h('div.subtabs', { role: 'tablist' }, SUB.map(([k, t]) => h(`button${k === sub ? '.on' : ''}`, { role: 'tab', 'aria-selected': String(k === sub), onclick: () => { state.kontenTab = k; render(); } }, t)));
+      const textRows = (arr, noun, placeholder) => rowsEditor({ arr, max: 8, noun, addLabel: 'Tambah poin', template: 'minmax(0,1fr)', blank: { text: '' },
+        cols: [{ k: 'text', label: 'Poin', placeholder }] });
       const views = {
         hero: () => card({ title: 'Bagian atas (layar pertama)', desc: 'Hal pertama yang dilihat pengunjung: foto besar, judul, dan kalimat pembuka.', acts: viewLink('top') },
           grid(
-            field({ k: 'eyebrow', label: 'Teks kecil di atas judul', full: true, placeholder: 'mis. Staycation premium · Cimanggis – Bogor' }, c.hero),
-            field({ k: 'title', label: 'Judul — bagian putih', placeholder: 'Tenang, Mewah, dengan' }, c.hero),
-            field({ k: 'titleAccent', label: 'Judul — bagian emas (miring)', placeholder: 'Pemandangan Golf' }, c.hero),
+            field({ k: 'eyebrow', label: 'Teks kecil di atas judul', full: true, placeholder: 'mis. Sewa villa · Cisarua · Tugu Selatan' }, c.hero),
+            field({ k: 'title', label: 'Judul', full: true, ideal: 70 }, c.hero),
             field({ k: 'lead', label: 'Kalimat pembuka', type: 'textarea', rows: 3, full: true, ideal: 220 }, c.hero),
-            field({ k: 'image', label: 'Foto latar', type: 'image', help: 'Foto lanskap terbaik Anda (minimal 2000px lebar). Bagian tengah foto paling terlihat.' }, c.hero),
+            field({ k: 'image', label: 'Foto latar', type: 'image', help: 'Foto lanskap terbaik (minimal 2000px lebar). Bagian kiri foto tertutup teks.' }, c.hero),
             field({ k: 'imageAlt', label: 'Keterangan foto (dibaca Google)', full: true }, c.hero))),
-        stats: () => card({ title: 'Angka unggulan', desc: 'Empat angka singkat di bawah foto utama, mis. "4.9/5 — Kepuasan tamu".', acts: viewLink('tentang') },
-          rowsEditor({ arr: c.stats, max: 4, noun: 'angka', addLabel: 'Tambah angka', template: 'minmax(0,1fr) minmax(0,1fr) minmax(0,2fr)', blank: { value: '', unit: '', label: '' },
-            cols: [{ k: 'value', label: 'Angka', placeholder: '4.9' }, { k: 'unit', label: 'Satuan', placeholder: '/5' }, { k: 'label', label: 'Keterangan', placeholder: 'Kepuasan tamu' }] })),
         about: () => [
-          card({ title: 'Tentang kami', desc: 'Perkenalan singkat villa Anda.', acts: viewLink('tentang') },
+          card({ title: 'Tentang kami', desc: 'Perkenalan singkat sewavillapuncak_paz.', acts: viewLink('tentang') },
             grid(
               field({ k: 'title', label: 'Judul', full: true }, c.about),
               field({ k: 'text', label: 'Isi', type: 'textarea', rows: 5, full: true, help: 'Tekan Enter dua kali untuk membuat paragraf baru.' }, c.about),
+              field({ k: 'sister', label: 'Kalimat bisnis saudara (PAZROOM)', full: true, help: 'Cukup satu kalimat. Kosongkan untuk menyembunyikan.' }, c.about),
               field({ k: 'image', label: 'Foto', type: 'image' }, c.about),
-              field({ k: 'badgeTitle', label: 'Kotak kecil di foto — judul', placeholder: 'Golf View' }, c.about),
-              field({ k: 'badgeText', label: 'Kotak kecil di foto — teks', placeholder: 'Pemandangan hijau dari jendela' }, c.about))),
-          card({ title: 'Poin keunggulan', desc: 'Daftar bertanda centang di bawah paragraf.' },
-            rowsEditor({ arr: c.about.points, max: 8, noun: 'poin', addLabel: 'Tambah poin', template: 'minmax(0,1fr)', blank: { text: '' },
-              cols: [{ k: 'text', label: 'Poin', placeholder: 'mis. Kasur premium & linen hotel' }] })),
+              field({ k: 'imageAlt', label: 'Keterangan foto (dibaca Google)', full: true }, c.about))),
+          card({ title: 'Poin keunggulan', desc: 'Daftar bertanda centang di bawah paragraf.' }, textRows(c.about.points, 'poin', 'mis. Pemesanan cukup lewat WhatsApp')),
         ],
-        facilities: () => card({ title: 'Fasilitas', desc: 'Pilih ikon yang paling sesuai, lalu tulis nama dan keterangannya.', acts: viewLink('fasilitas') },
-          rowsEditor({ arr: c.facilities, max: 16, noun: 'fasilitas', addLabel: 'Tambah fasilitas', template: 'minmax(0,1fr) minmax(0,1.2fr) minmax(0,2fr)', blank: { icon: 'bed', title: '', text: '' },
-            prefix: (item) => h('span.ico-prev', iconFac(item.icon)),
-            cols: [
-              { k: 'icon', label: 'Ikon', type: 'select', options: (state.meta.icons || []).map((i) => [i, ICON_LABELS[i] || i]) },
-              { k: 'title', label: 'Nama', placeholder: 'Kolam Renang' },
-              { k: 'text', label: 'Keterangan', placeholder: 'Infinity pool dengan view golf' }] })),
+        facilities: () => [
+          card({ title: 'Fasilitas umum', desc: 'Pilih ikon yang paling sesuai, lalu tulis nama dan keterangannya.', acts: viewLink('fasilitas') },
+            rowsEditor({ arr: c.facilities, max: 16, noun: 'fasilitas', addLabel: 'Tambah fasilitas', template: 'minmax(0,1fr) minmax(0,1.2fr) minmax(0,2fr)', blank: { icon: 'mountain', title: '', text: '' },
+              prefix: (item) => h('span.ico-prev', iconFac(item.icon)),
+              cols: [
+                { k: 'icon', label: 'Ikon', type: 'select', options: (state.meta.icons || []).map((i) => [i, ICON_LABELS[i] || i]) },
+                { k: 'title', label: 'Nama', placeholder: 'Kolam renang' },
+                { k: 'text', label: 'Keterangan', placeholder: 'Untuk berenang santai bersama keluarga' }] })),
+          card({ title: 'Catatan fasilitas' }, grid(field({ k: 'facilitiesNote', label: 'Teks catatan', type: 'textarea', rows: 2, full: true }, c))),
+        ],
         location: () => [
-          tip('Alamat dan titik peta diatur di menu <a href="#pengaturan">Kontak &amp; Pengaturan</a>.'),
-          card({ title: 'Jarak ke tempat penting', desc: 'Membantu calon tamu menilai lokasi, mis. "Akses Tol Jagorawi — ± 5 menit".', acts: viewLink('lokasi') },
-            rowsEditor({ arr: c.distances, max: 12, noun: 'tujuan', addLabel: 'Tambah tujuan', template: 'minmax(0,2fr) minmax(0,1fr)', blank: { place: '', time: '± 10 menit' },
-              cols: [{ k: 'place', label: 'Tempat', placeholder: 'Stasiun LRT' }, { k: 'time', label: 'Waktu tempuh', placeholder: '± 10 menit' }] })),
+          tip('Titik peta diatur di menu <a href="#pengaturan">Kontak &amp; Pengaturan</a>. Jangan tulis waktu tempuh dalam menit karena jalur Puncak sering berubah.'),
+          card({ title: 'Tempat wisata terdekat', acts: viewLink('lokasi') },
+            rowsEditor({ arr: c.attractions, max: 12, noun: 'tempat', addLabel: 'Tambah tempat', template: 'minmax(0,1fr) minmax(0,2fr)', blank: { name: '', text: '' },
+              cols: [{ k: 'name', label: 'Nama tempat', placeholder: 'Taman Safari Indonesia' }, { k: 'text', label: 'Keterangan', placeholder: 'Wisata satwa favorit keluarga' }] })),
+          card({ title: 'Catatan perjalanan' }, grid(field({ k: 'travelNote', label: 'Teks catatan', type: 'textarea', rows: 3, full: true }, c))),
+        ],
+        policy: () => [
+          tip('Jam check-in dan check-out diatur di menu <a href="#pengaturan">Kontak &amp; Pengaturan</a> dan ikut tampil di kotak Pembayaran.'),
+          card({ title: 'Pembayaran', acts: viewLink('cara') }, textRows(c.policy.payment, 'poin', 'mis. DP 50% via transfer bank atau QRIS')),
+          card({ title: 'Pembatalan', acts: viewLink('cara') }, textRows(c.policy.cancel, 'poin', 'mis. Batal 3 hari sebelum check-in: DP kembali penuh')),
         ],
         faq: () => card({ title: 'Tanya jawab (FAQ)', desc: 'Pertanyaan yang sering ditanyakan tamu. Google juga bisa menampilkannya di hasil pencarian.', acts: viewLink('faq') }, faqEditor(c.faq)),
         cta: () => card({ title: 'Penutup (ajakan memesan)', desc: 'Bagian dengan tombol "Pesan Sekarang" tepat sebelum footer.' },
@@ -747,10 +707,10 @@
             h('div.fld', field({ k: 'whatsapp', label: 'Nomor WhatsApp', inputType: 'tel', placeholder: '085129427471', onChange: updWa }, s), waPreview, waTest),
             field({ k: 'email', label: 'Email (opsional)', inputType: 'email', placeholder: 'nama@email.com' }, s),
             field({ k: 'instagram', label: 'Link Instagram (opsional)', full: true, placeholder: 'https://instagram.com/namaakun' }, s))),
-        card({ title: 'Alamat & peta', desc: 'Tampil di bagian Lokasi dan footer website.', acts: viewLink('lokasi') },
+        card({ title: 'Area & peta', desc: 'Peta di bagian Area & wisata website.', acts: viewLink('lokasi') },
           grid(
-            field({ k: 'address', label: 'Alamat lengkap', type: 'textarea', rows: 2, full: true }, s),
-            field({ k: 'mapsQuery', label: 'Kata kunci peta', full: true, help: 'Teks yang dicari di Google Maps untuk menampilkan peta, mis. nama tower/apartemen.' }, s),
+            field({ k: 'address', label: 'Area usaha (untuk Google)', full: true, placeholder: 'Cisarua, Bogor, Jawa Barat' }, s),
+            field({ k: 'mapsQuery', label: 'Kata kunci peta', full: true, help: 'Teks yang dicari di Google Maps untuk menampilkan peta, mis. Cisarua, Bogor, Jawa Barat.' }, s),
             h('a.view-link', { href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.mapsQuery)}`, target: '_blank', rel: 'noopener' }, 'Cek di Google Maps ↗'))),
         card({ title: 'Jam check-in & check-out' },
           grid(
@@ -761,8 +721,8 @@
             field({ k: 'siteName', label: 'Nama bisnis', full: true }, s),
             field({ k: 'seoTitle', label: 'Judul di Google', full: true, ideal: 60, onChange: updGp }, s),
             field({ k: 'seoDescription', label: 'Deskripsi di Google', type: 'textarea', rows: 3, full: true, ideal: 160, onChange: updGp }, s),
-            h('div.gpreview', h('small.help', { style: 'display:block;margin-bottom:.4rem;font-family:Inter,sans-serif' }, 'Pratinjau di Google:'), gp.u, gp.t, gp.d),
-            field({ k: 'siteUrl', label: 'Domain sendiri (opsional)', full: true, placeholder: 'https://www.villapazroom.com', help: 'Kosongkan jika belum punya domain sendiri. Website otomatis memakai alamat yang sedang aktif.' }, s))),
+            h('div.gpreview', h('small.help', { style: 'display:block;margin-bottom:.4rem;font-family:Poppins,sans-serif' }, 'Pratinjau di Google:'), gp.u, gp.t, gp.d),
+            field({ k: 'siteUrl', label: 'Domain sendiri (opsional)', full: true, placeholder: 'https://www.namadomain.com', help: 'Kosongkan jika belum punya domain sendiri. Website otomatis memakai alamat yang sedang aktif.' }, s))),
         card({ title: 'Password admin' },
           tip('Password diatur di <b>Vercel → Settings → Environment Variables → ADMIN_PASSWORD</b>. Setelah diganti, klik Redeploy. Semua perangkat yang sedang login otomatis keluar.')),
       ];
@@ -774,39 +734,39 @@
         card({ title: 'Panduan singkat', desc: 'Klik pertanyaan untuk melihat langkah-langkahnya.' },
           h('div.help-list',
             item('Ada pesanan masuk — apa yang harus dilakukan?',
-              'Buka menu <b>Reservasi</b>. Pesanan baru ditandai garis emas di kiri.',
-              'Klik <b>Balas via WhatsApp</b> untuk menghubungi tamu (pesan sudah terisi otomatis).',
-              'Jika kamar tersedia dan tamu setuju, klik tombol hijau <b>Konfirmasi pesanan</b>.',
-              'Setelah tamu transfer DP/pelunasan, klik <b>Tandai sudah bayar</b>.',
+              'Setiap pesanan dari formulir website masuk ke <b>WhatsApp admin</b> dan juga tercatat di menu <b>Reservasi</b>.',
+              'Balas tamu di WhatsApp dengan harga dan ketersediaan villa.',
+              'Jika villa tersedia dan tamu setuju, klik tombol hijau <b>Konfirmasi pesanan</b>.',
+              'Setelah tamu transfer DP 50% atau pelunasan, klik <b>Tandai sudah bayar</b>.',
               'Setelah tamu check-out, klik <b>Tandai selesai</b>. Jika batal, pilih status <b>Batal</b>.',
               'Tulis hal penting di kolom <b>Catatan internal</b> (tidak terlihat tamu).'),
-            item('Cara mengubah harga kamar',
-              'Buka <b>Kamar &amp; Harga</b> lalu klik <b>Edit</b> pada kamar yang diinginkan.',
-              'Ubah <b>Hari biasa</b> (malam Minggu–Kamis) dan <b>Akhir pekan</b> (malam Jumat–Sabtu).',
-              'Klik <b>Simpan</b> di bagian bawah panel. Selesai — harga di website ikut berubah.'),
-            item('Cara mengganti atau menambah foto',
-              'Foto galeri: buka <b>Galeri Foto</b>, klik <b>Pilih foto dari perangkat</b> (bisa banyak sekaligus).',
-              'Isi <b>Keterangan foto</b> dan pilih kategorinya, lalu klik <b>Simpan</b> di bar bawah.',
-              'Foto kamar: buka <b>Kamar &amp; Harga</b> → <b>Edit</b> → <b>Ganti foto</b>.',
-              'Foto utama website: buka <b>Teks &amp; Konten</b> → <b>Bagian atas</b> → <b>Ganti foto</b>.'),
+            item('Cara melengkapi data villa',
+              'Buka <b>Daftar Villa</b> lalu klik <b>Edit</b> pada villa yang diinginkan.',
+              'Isi jumlah kamar tidur, kamar mandi, dan maksimal tamu. Kosongkan jika belum pasti, website akan menulis "Detail kamar &amp; kapasitas via admin".',
+              'Centang fasilitas villa. "Kolam renang" dipakai untuk filter di website.',
+              'Klik <b>Simpan</b> di bagian bawah panel.'),
+            item('Cara mengganti foto ilustrasi dengan foto asli',
+              'Foto villa: buka <b>Daftar Villa</b> → <b>Edit</b> → <b>Ganti foto</b>. Foto yang Anda unggah tampil tanpa label "Foto ilustrasi".',
+              'Foto utama website: buka <b>Teks &amp; Konten</b> → <b>Bagian atas</b> → <b>Ganti foto</b>.',
+              'Foto di bagian Tentang kami dan Penutup diganti dengan cara yang sama di tab masing-masing.'),
             item('Cara mengubah tulisan di website',
               'Buka <b>Teks &amp; Konten</b>, pilih bagian di tab atas (Bagian atas, Tentang kami, Fasilitas, dst.).',
-              'Ubah tulisan yang diinginkan. Bar hijau "Ada perubahan yang belum disimpan" akan muncul.',
+              'Ubah tulisan yang diinginkan. Bar "Ada perubahan yang belum disimpan" akan muncul.',
               'Klik <b>Simpan</b>. Gunakan tautan <b>Lihat di website ↗</b> untuk mengecek hasilnya.'),
             item('Kapan perubahan tampil di website?',
               'Sekitar <b>30 detik</b> setelah klik Simpan. Muat ulang (refresh) halaman website untuk melihatnya.',
               'Selama bar "belum disimpan" masih terlihat, perubahan <b>belum</b> tampil di website.'),
             item('Arti setiap status reservasi', legend()),
-            item('Bagaimana pendapatan dihitung?',
-              'Dari estimasi harga pesanan berstatus <b>Dikonfirmasi</b>, <b>Lunas</b>, atau <b>Selesai</b> yang check-in di bulan ini.',
-              'Estimasi dihitung otomatis dari harga kamar saat tamu memesan. Harga final tetap sesuai kesepakatan dengan tamu.'),
+            item('Kenapa harga tidak tampil di website?',
+              'Harga villa berbeda tiap tanggal dan jumlah tamu, jadi calon tamu menanyakannya lewat WhatsApp.',
+              'Formulir website hanya mengirim pilihan villa, tanggal, jumlah tamu, nama, dan catatan.'),
             item('Mengganti password atau lupa password',
               'Password diatur di Vercel: <b>Settings → Environment Variables → ADMIN_PASSWORD</b>.',
               'Ubah nilainya, lalu buka <b>Deployments → Redeploy</b>. Gunakan password baru untuk login.'))),
       ];
     },
   };
-  const ICON_LABELS = { pool: 'Kolam renang', wifi: 'Wi-Fi', tv: 'TV', ac: 'AC', kitchen: 'Dapur', parking: 'Parkir', security: 'Keamanan', heater: 'Air panas', bed: 'Tempat tidur', coffee: 'Kopi / sarapan', washer: 'Mesin cuci', gym: 'Gym', garden: 'Taman', bbq: 'BBQ' };
+  const ICON_LABELS = { pool: 'Kolam renang', mic: 'Karaoke', bbq: 'BBQ', heater: 'Air panas', kitchen: 'Dapur', wifi: 'Wi-Fi', tv: 'TV', parking: 'Parkir', mountain: 'Gunung', hall: 'Aula / rombongan', garden: 'Taman', coffee: 'Kopi / sarapan', bed: 'Tempat tidur', security: 'Keamanan' };
 
   function faqEditor(arr) {
     const wrap = h('div.acc');

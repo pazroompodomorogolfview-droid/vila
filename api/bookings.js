@@ -16,34 +16,32 @@ export const POST = handle(async (request) => {
   if (!(await rateLimit(`book:${clientIp(request)}`, 10, 3600))) return fail('Terlalu banyak permintaan.', 429);
 
   const name = str(b.name, 80);
+  // The website form has no phone field (the guest is already chatting on WhatsApp); kept optional.
   const phone = str(b.phone, 20);
   if (name.length < 2) throw new HttpError('Nama wajib diisi.');
-  if (!/^[0-9+\s-]{9,16}$/.test(phone)) throw new HttpError('Nomor WhatsApp tidak valid.');
+  if (phone && !/^[0-9+\s-]{9,16}$/.test(phone)) throw new HttpError('Nomor WhatsApp tidak valid.');
   if (!ISO.test(b.checkin) || !ISO.test(b.checkout)) throw new HttpError('Tanggal tidak valid.');
   const ci = parse(b.checkin), co = parse(b.checkout);
   const nights = Math.round((co - ci) / 864e5);
   if (nights < 1 || nights > 90) throw new HttpError('Rentang tanggal tidak valid.');
+  // Allow one day of slack for time zones; reject stays that are clearly in the past.
+  if (co.getTime() < Date.now() - 864e5) throw new HttpError('Tanggal sudah lewat.');
 
-  // Recompute the price on the server from current rates (never trust the browser).
+  // Empty villa = "Belum tahu, minta rekomendasi admin".
   const content = withDefaults(await getContent());
-  const room = content.rooms.find((r) => r.id === b.room);
-  if (!room) throw new HttpError('Tipe kamar tidak ditemukan.');
-  let total = 0;
-  for (let i = 0; i < nights; i++) {
-    const day = new Date(ci.getTime() + i * 864e5).getUTCDay();
-    total += day === 5 || day === 6 ? room.weekend : room.weekday;
-  }
+  const villa = b.villa ? content.villas.find((v) => v.id === b.villa) : null;
+  if (b.villa && !villa) throw new HttpError('Villa tidak ditemukan.');
 
   const booking = {
     id: randomUUID(),
     createdAt: new Date().toISOString(),
     status: 'baru',
     name, phone,
-    roomId: room.id, roomName: room.name,
+    villaId: villa ? villa.id : '',
+    villaName: villa ? villa.name : 'Minta rekomendasi admin',
     checkin: b.checkin, checkout: b.checkout, nights,
-    guests: Math.max(1, Math.min(50, Number(b.guests) || 1)),
-    notes: str(b.notes, 300),
-    estimate: total,
+    guests: Math.max(1, Math.min(500, Math.round(Number(b.guests)) || 1)),
+    notes: str(b.notes, 400),
     adminNote: '',
   };
   await putBooking(booking);

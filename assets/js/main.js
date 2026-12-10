@@ -1,43 +1,35 @@
 /* =========================================================
-   Villa Pazroom Podomoro Golf View — main script
-   Vanilla JS, no dependencies.
+   sewavillapuncak_paz — main script (vanilla JS, no dependencies)
    ========================================================= */
 
-/* Settings come from the server (admin panel → Pengaturan) via window.PZ_CONFIG. */
-const CONFIG = Object.assign({ whatsapp: '6285129427471', weekendNights: [5, 6] }, window.PZ_CONFIG);
+/* Settings come from the server (admin panel) via window.PZ_CONFIG. */
+const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'sewavillapuncak_paz', villas: [] }, window.PZ_CONFIG);
 
 (() => {
   'use strict';
 
   const $ = (sel, ctx = document) => ctx.querySelector(sel);
   const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
-  const rupiah = (n) => 'Rp' + Math.round(n).toLocaleString('id-ID');
   const waLink = (text) => `https://wa.me/${CONFIG.whatsapp}${text ? '?text=' + encodeURIComponent(text) : ''}`;
-  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* ---------- Date helpers (local time, YYYY-MM-DD) ---------- */
-  const toISO = (d) => {
-    const z = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
-  };
+  /* ---------- Dates (local time, YYYY-MM-DD) in Indonesian format ---------- */
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const toISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const fromISO = (s) => {
-    if (!s) return null;
-    const [y, m, d] = s.split('-').map(Number);
-    return y && m && d ? new Date(y, m - 1, d) : null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
   };
   const addDays = (d, n) => { const c = new Date(d); c.setDate(c.getDate() + n); return c; };
-  const fmtDate = (d) => d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-
-  /* ---------- Year & contact links ---------- */
-  const year = $('#year');
-  if (year) year.textContent = new Date().getFullYear();
-
-
-  /* ---------- Header: scrolled state ---------- */
-  const header = $('.site-header');
-  const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 40);
-  onScroll();
-  window.addEventListener('scroll', onScroll, { passive: true });
+  const fmtDay = (d) => `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  /** "12–14 Des 2026", "30 Des 2026 – 2 Jan 2027" */
+  const fmtRange = (a, b) => {
+    if (a.getFullYear() !== b.getFullYear()) return `${a.getDate()} ${MONTHS[a.getMonth()]} ${a.getFullYear()} – ${b.getDate()} ${MONTHS[b.getMonth()]} ${b.getFullYear()}`;
+    if (a.getMonth() !== b.getMonth()) return `${a.getDate()} ${MONTHS[a.getMonth()]} – ${b.getDate()} ${MONTHS[b.getMonth()]} ${b.getFullYear()}`;
+    return `${a.getDate()}–${b.getDate()} ${MONTHS[b.getMonth()]} ${b.getFullYear()}`;
+  };
+  const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
   /* ---------- Mobile nav ---------- */
   const toggle = $('.nav-toggle');
@@ -48,263 +40,185 @@ const CONFIG = Object.assign({ whatsapp: '6285129427471', weekendNights: [5, 6] 
   };
   toggle.addEventListener('click', () => setNav(!document.body.classList.contains('nav-open')));
   $$('#nav a').forEach((a) => a.addEventListener('click', () => setNav(false)));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setNav(false); });
-  window.matchMedia('(min-width: 961px)').addEventListener('change', (e) => { if (e.matches) setNav(false); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('nav-open')) { setNav(false); toggle.focus(); }
+  });
+  window.matchMedia('(min-width: 1024px)').addEventListener('change', (e) => { if (e.matches) setNav(false); });
 
-  /* ---------- Active nav link + reveal on scroll ---------- */
+  /* ---------- Active nav link + appear on scroll ---------- */
   if ('IntersectionObserver' in window) {
     const links = new Map($$('.nav ul a').map((a) => [a.getAttribute('href').slice(1), a]));
     const spy = new IntersectionObserver((entries) => {
       entries.forEach((en) => {
         if (!en.isIntersecting) return;
-        links.forEach((a) => a.classList.remove('active'));
-        links.get(en.target.id)?.classList.add('active');
+        links.forEach((a) => { a.classList.remove('active'); a.removeAttribute('aria-current'); });
+        const a = links.get(en.target.id);
+        if (a) { a.classList.add('active'); a.setAttribute('aria-current', 'true'); }
       });
     }, { rootMargin: '-45% 0px -50% 0px' });
     links.forEach((_, id) => { const s = document.getElementById(id); if (s) spy.observe(s); });
 
     const rev = new IntersectionObserver((entries) => {
       entries.forEach((en) => {
-        if (en.isIntersecting) { en.target.classList.add('in'); rev.unobserve(en.target); }
+        if (!en.isIntersecting) return;
+        const el = en.target;
+        el.classList.add('in');
+        rev.unobserve(el);
+        // Drop the helper classes once visible, so hover effects work normally.
+        const done = () => el.classList.remove('reveal', 'in');
+        if (reducedMotion) done(); else el.addEventListener('transitionend', done, { once: true });
       });
-    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.05 });
-    $$('.reveal').forEach((el, i) => {
-      el.style.transitionDelay = `${(i % 4) * 70}ms`;
-      rev.observe(el);
-    });
+    }, { rootMargin: '0px 0px -5% 0px', threshold: 0.01 });
+    $$('.reveal').forEach((el) => rev.observe(el));
   } else {
-    $$('.reveal').forEach((el) => el.classList.add('in'));
+    $$('.reveal').forEach((el) => el.classList.remove('reveal'));
   }
 
-  /* ---------- Gallery filter ---------- */
-  const galItems = $$('.gal-grid li');
-  $$('.gal-filters .chip').forEach((chip, _, chips) => {
-    chip.addEventListener('click', () => {
-      chips.forEach((c) => { c.classList.toggle('is-active', c === chip); c.setAttribute('aria-pressed', String(c === chip)); });
-      const f = chip.dataset.filter;
-      galItems.forEach((li) => { li.hidden = f !== 'all' && li.dataset.cat !== f; });
+  /* ---------- Villa filter ---------- */
+  const cards = $$('.villa-card');
+  const status = $('#filter-status');
+  const empty = $('#filter-empty');
+  const chips = $$('.filters .chip');
+  const matches = (card, f) => {
+    if (f === 'all') return true;
+    if (f === 'pool') return card.dataset.pool === '1';
+    return Number(card.dataset.cap) >= Number(f);
+  };
+  chips.forEach((chip) => chip.addEventListener('click', () => {
+    const f = chip.dataset.filter;
+    chips.forEach((c) => c.setAttribute('aria-pressed', String(c === chip)));
+    let n = 0;
+    cards.forEach((card) => {
+      const show = matches(card, f);
+      card.hidden = !show;
+      if (show) { n++; card.classList.remove('reveal', 'in'); }
     });
-  });
-
-  /* ---------- Lightbox ---------- */
-  const lb = $('#lightbox');
-  const lbImg = $('img', lb);
-  const lbCap = $('figcaption', lb);
-  let lbIndex = 0;
-  let lastFocus = null;
-  const visibleItems = () => galItems.filter((li) => !li.hidden);
-
-  const showLb = (i) => {
-    const items = visibleItems();
-    if (!items.length) return;
-    lbIndex = (i + items.length) % items.length;
-    const a = $('a', items[lbIndex]);
-    const img = $('img', a);
-    lbImg.src = a.href;
-    lbImg.alt = img.alt;
-    lbCap.textContent = `${img.alt} — ${lbIndex + 1} / ${items.length}`;
-  };
-  const openLb = (i) => {
-    lastFocus = document.activeElement;
-    lb.hidden = false;
-    document.body.style.overflow = 'hidden';
-    showLb(i);
-    $('.lb-close', lb).focus();
-  };
-  const closeLb = () => {
-    lb.hidden = true;
-    lbImg.removeAttribute('src');
-    document.body.style.overflow = '';
-    lastFocus?.focus();
-  };
-
-  $('.gal-grid')?.addEventListener('click', (e) => {
-    const a = e.target.closest('a');
-    if (!a) return;
-    e.preventDefault();
-    openLb(visibleItems().indexOf(a.parentElement));
-  });
-  $('.lb-close', lb).addEventListener('click', closeLb);
-  $('.lb-prev', lb).addEventListener('click', () => showLb(lbIndex - 1));
-  $('.lb-next', lb).addEventListener('click', () => showLb(lbIndex + 1));
-  lb.addEventListener('click', (e) => { if (e.target === lb) closeLb(); });
-  document.addEventListener('keydown', (e) => {
-    if (lb.hidden) return;
-    if (e.key === 'Escape') closeLb();
-    else if (e.key === 'ArrowLeft') showLb(lbIndex - 1);
-    else if (e.key === 'ArrowRight') showLb(lbIndex + 1);
-    else if (e.key === 'Tab') {
-      // keep focus inside the dialog
-      const f = $$('button', lb);
-      const idx = f.indexOf(document.activeElement);
-      if (e.shiftKey && idx <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
-      else if (!e.shiftKey && idx === f.length - 1) { e.preventDefault(); f[0].focus(); }
-    }
-  });
-  // swipe on touch devices
-  let touchX = null;
-  lb.addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; }, { passive: true });
-  lb.addEventListener('touchend', (e) => {
-    if (touchX === null) return;
-    const dx = e.changedTouches[0].clientX - touchX;
-    if (Math.abs(dx) > 50) showLb(lbIndex + (dx < 0 ? 1 : -1));
-    touchX = null;
-  });
-
-  /* ---------- Booking ---------- */
-  const rooms = $$('.room-card').map((c) => ({
-    id: c.dataset.room,
-    name: c.dataset.name,
-    weekday: Number(c.dataset.weekday),
-    weekend: Number(c.dataset.weekend),
-    max: Number(c.dataset.max),
+    status.textContent = f === 'all' ? `Menampilkan ${n} villa` : `Menampilkan ${n} dari ${cards.length} villa · ${chip.textContent}`;
+    empty.hidden = n > 0;
   }));
-  const roomById = (id) => rooms.find((r) => r.id === id);
 
+  /* ---------- Booking form ---------- */
   const form = $('#book-form');
-  const quick = $('#quick-book');
-  const summary = $('#summary');
-  const errorBox = $('#form-error');
-  const roomSelect = form.elements.room;
+  const el = form.elements;
+  const nightsBox = $('#nights');
+  const villaById = (id) => CONFIG.villas.find((v) => v.id === id);
+  const touched = new Set();
 
-  roomSelect.innerHTML = rooms
-    .map((r) => `<option value="${r.id}">${r.name} — mulai ${rupiah(r.weekday)}/malam</option>`)
-    .join('');
-  roomSelect.value = rooms[1]?.id || rooms[0]?.id;
+  const minIn = toISO(today());
+  el.checkin.min = minIn;
+  el.checkout.min = toISO(addDays(today(), 1));
 
-  // Sensible date limits & defaults
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const minIn = toISO(today);
-  [form, quick].forEach((f) => {
-    f.elements.checkin.min = minIn;
-    f.elements.checkout.min = toISO(addDays(today, 1));
+  const setError = (input, msg) => {
+    const box = $(`#e-${input.name}`);
+    if (box) box.textContent = msg || '';
+    if (msg) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+  };
+
+  /** Validates the form. Shows messages only for touched fields unless `all` is true. */
+  function validate(all = false) {
+    const errors = {};
+    const ci = fromISO(el.checkin.value);
+    const co = fromISO(el.checkout.value);
+    const t = today();
+
+    if (!ci) errors.checkin = 'Pilih tanggal check-in.';
+    else if (ci < t) errors.checkin = 'Tanggal check-in tidak boleh sebelum hari ini.';
+    if (!co) errors.checkout = 'Pilih tanggal check-out.';
+    else if (co < t) errors.checkout = 'Tanggal check-out tidak boleh sebelum hari ini.';
+    else if (ci && co <= ci) errors.checkout = 'Check-out harus setelah tanggal check-in.';
+
+    const guests = Number(el.guests.value);
+    if (!el.guests.value) errors.guests = 'Isi jumlah tamu.';
+    else if (!Number.isInteger(guests) || guests < 1) errors.guests = 'Jumlah tamu minimal 1 orang.';
+    else if (guests > 500) errors.guests = 'Jumlah tamu maksimal 500 orang. Untuk acara lebih besar, tulis di catatan.';
+
+    if (el.name.value.trim().length < 2) errors.name = 'Isi nama Anda.';
+
+    ['checkin', 'checkout', 'guests', 'name'].forEach((k) => setError(el[k], all || touched.has(k) ? errors[k] : ''));
+
+    // Nights summary
+    const nights = ci && co && co > ci ? Math.round((co - ci) / 864e5) : 0;
+    if (nights && !errors.checkin && !errors.checkout) {
+      nightsBox.innerHTML = '';
+      const strong = document.createElement('strong');
+      strong.textContent = `${nights} malam`;
+      nightsBox.append(`${fmtRange(ci, co)} · `, strong);
+    } else {
+      nightsBox.textContent = 'Pilih tanggal check-in dan check-out.';
+    }
+
+    // Soft capacity hint (does not block sending; admin can suggest another villa)
+    let hint = $('#h-guests');
+    const villa = villaById(el.villa.value);
+    const over = villa && villa.capacity && guests > villa.capacity;
+    if (over && !hint) {
+      hint = document.createElement('p');
+      hint.id = 'h-guests';
+      hint.className = 'field-hint';
+      el.guests.closest('.field').append(hint);
+    }
+    if (hint) hint.textContent = over ? `${villa.name} maksimal ${villa.capacity} tamu. Admin bisa merekomendasikan villa lain.` : '';
+
+    return { errors, ci, co, nights, guests, villa };
+  }
+
+  // When check-in is picked first, suggest the next day as check-out.
+  el.checkin.addEventListener('change', () => {
+    const ci = fromISO(el.checkin.value);
+    if (ci) {
+      el.checkout.min = toISO(addDays(ci, 1));
+      if (!el.checkout.value) el.checkout.value = toISO(addDays(ci, 1));
+    }
   });
+  ['checkin', 'checkout', 'guests', 'name'].forEach((k) => {
+    el[k].addEventListener('input', () => { touched.add(k); validate(); });
+    el[k].addEventListener('change', () => { touched.add(k); if (k === 'checkin' && el.checkout.value) touched.add('checkout'); validate(); });
+    el[k].addEventListener('blur', () => { if (el[k].value) { touched.add(k); validate(); } });
+  });
+  el.villa.addEventListener('change', () => validate());
 
-  const syncCheckout = (f) => {
-    const ci = fromISO(f.elements.checkin.value);
-    if (!ci) return;
-    const minOut = addDays(ci, 1);
-    f.elements.checkout.min = toISO(minOut);
-    const co = fromISO(f.elements.checkout.value);
-    if (!co || co <= ci) f.elements.checkout.value = toISO(minOut);
-  };
-
-  const calc = () => {
-    const room = roomById(roomSelect.value);
-    const ci = fromISO(form.elements.checkin.value);
-    const co = fromISO(form.elements.checkout.value);
-    if (!room || !ci || !co || co <= ci) return null;
-    let weekdayN = 0, weekendN = 0;
-    for (let d = new Date(ci); d < co; d = addDays(d, 1)) {
-      CONFIG.weekendNights.includes(d.getDay()) ? weekendN++ : weekdayN++;
-    }
-    return { room, ci, co, weekdayN, weekendN, nights: weekdayN + weekendN, total: weekdayN * room.weekday + weekendN * room.weekend };
-  };
-
-  const renderSummary = () => {
-    const r = calc();
-    if (!r) {
-      summary.innerHTML = '<p class="summary-empty">Pilih tanggal untuk melihat estimasi biaya.</p>';
-      return;
-    }
-    const rows = [
-      ['Kamar', r.room.name],
-      ['Tanggal', `${fmtDate(r.ci)} → ${fmtDate(r.co)}`],
-    ];
-    if (r.weekdayN) rows.push([`${r.weekdayN} malam weekday × ${rupiah(r.room.weekday)}`, rupiah(r.weekdayN * r.room.weekday)]);
-    if (r.weekendN) rows.push([`${r.weekendN} malam weekend × ${rupiah(r.room.weekend)}`, rupiah(r.weekendN * r.room.weekend)]);
-    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    summary.innerHTML = `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
-      <dt class="total">Estimasi total (${r.nights} malam)</dt><dd class="total">${rupiah(r.total)}</dd></dl>`;
-  };
-
-  form.elements.checkin.addEventListener('change', () => { syncCheckout(form); renderSummary(); });
-  form.elements.checkout.addEventListener('change', renderSummary);
-  roomSelect.addEventListener('change', renderSummary);
-  quick.elements.checkin.addEventListener('change', () => syncCheckout(quick));
-
-  const goToBooking = () => {
-    $('#booking').scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth' });
-    setTimeout(() => form.elements.name.focus({ preventScroll: true }), prefersReducedMotion ? 0 : 700);
-  };
-
-  // "Pesan" buttons on room cards
-  $$('[data-book]').forEach((btn) => btn.addEventListener('click', () => {
-    roomSelect.value = btn.dataset.book;
-    renderSummary();
-    goToBooking();
+  // "Tanya & pesan" on a villa card → select that villa and go to the form.
+  $$('[data-villa]').forEach((btn) => btn.addEventListener('click', () => {
+    el.villa.value = btn.dataset.villa;
+    validate();
+    $('#pesan').scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
+    setTimeout(() => el.villa.focus({ preventScroll: true }), reducedMotion ? 0 : 600);
   }));
-
-  // Quick booking bar in hero → prefill main form
-  quick.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const q = quick.elements;
-    form.elements.checkin.value = q.checkin.value;
-    form.elements.checkout.value = q.checkout.value;
-    form.elements.guests.value = q.guests.value;
-    syncCheckout(form);
-    const g = Number(q.guests.value);
-    const fit = rooms.find((r) => r.max >= g);
-    if (fit && roomById(roomSelect.value).max < g) roomSelect.value = fit.id;
-    renderSummary();
-    goToBooking();
-  });
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    const el = form.elements;
-    $$('.invalid', form).forEach((x) => x.classList.remove('invalid'));
-    const errors = [];
-    const flag = (input, msg) => { input.classList.add('invalid'); errors.push(msg); };
+    const r = validate(true);
+    const firstBad = ['checkin', 'checkout', 'guests', 'name'].find((k) => r.errors[k]);
+    if (firstBad) { el[firstBad].focus(); return; }
 
-    if (el.name.value.trim().length < 2) flag(el.name, 'Nama wajib diisi.');
-    if (!/^[0-9+\s-]{9,16}$/.test(el.phone.value.trim())) flag(el.phone, 'Nomor WhatsApp tidak valid.');
-    const r = calc();
-    if (!r) {
-      flag(el.checkin, 'Pilih tanggal check-in dan check-out yang valid.');
-      el.checkout.classList.add('invalid');
-    } else if (r.ci < today) {
-      flag(el.checkin, 'Tanggal check-in tidak boleh di masa lalu.');
-    }
-    const guests = Number(el.guests.value);
-    if (!guests || guests < 1) flag(el.guests, 'Jumlah tamu minimal 1.');
-    else if (r && guests > r.room.max) flag(el.guests, `${r.room.name} maksimal ${r.room.max} tamu — pilih tipe kamar yang lebih besar.`);
+    const villaName = r.villa ? r.villa.name : 'Belum tahu, minta rekomendasi admin';
+    const notes = el.notes.value.trim();
+    const name = el.name.value.trim();
+    const text = [
+      `Halo admin ${CONFIG.brand}, saya mau pesan villa.`,
+      `Villa: ${villaName}`,
+      `Check-in: ${fmtDay(r.ci)}`,
+      `Check-out: ${fmtDay(r.co)} (${r.nights} malam)`,
+      `Jumlah tamu: ${r.guests}`,
+      `Nama: ${name}`,
+      `Catatan: ${notes || '-'}`,
+      'Mohon info ketersediaan dan harganya.',
+    ].join('\n');
 
-    if (errors.length) {
-      errorBox.textContent = errors.join(' ');
-      $('.invalid', form)?.focus();
-      return;
-    }
-    errorBox.textContent = '';
-
-    const lines = [
-      'Halo Pazroom Podomoro Golf View, saya ingin melakukan reservasi:',
-      '',
-      `Nama: ${el.name.value.trim()}`,
-      `No. WA: ${el.phone.value.trim()}`,
-      `Kamar: ${r.room.name}`,
-      `Check-in: ${fmtDate(r.ci)}`,
-      `Check-out: ${fmtDate(r.co)} (${r.nights} malam)`,
-      `Jumlah tamu: ${guests}`,
-      `Estimasi biaya: ${rupiah(r.total)}`,
-    ];
-    if (el.notes.value.trim()) lines.push(`Catatan: ${el.notes.value.trim()}`);
-    lines.push('', 'Mohon konfirmasi ketersediaannya. Terima kasih!');
-
-    // Open WhatsApp first (must stay inside the click gesture or popups get blocked),
-    // then record the request for the admin dashboard in the background.
-    window.open(waLink(lines.join('\n')), '_blank', 'noopener');
+    // Open WhatsApp first (inside the click gesture, or popup blockers interfere),
+    // then record the request for the admin panel in the background.
+    const win = window.open(waLink(text), '_blank');
+    if (win) win.opener = null; else window.location.href = waLink(text);
     fetch('/api/bookings', {
       method: 'POST',
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: el.name.value.trim(), phone: el.phone.value.trim(), room: r.room.id,
-        checkin: toISO(r.ci), checkout: toISO(r.co), guests, notes: el.notes.value.trim(),
-        website: el.website ? el.website.value : '',
+        villa: r.villa ? r.villa.id : '', checkin: toISO(r.ci), checkout: toISO(r.co),
+        guests: r.guests, name, notes, website: el.website ? el.website.value : '',
       }),
-    }).catch(() => { /* booking still goes through WhatsApp */ });
+    }).catch(() => { /* the request still goes through WhatsApp */ });
   });
 
-  renderSummary();
+  validate();
 })();
