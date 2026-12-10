@@ -1,5 +1,5 @@
 // `npm run check` — syntax-check all JS, render the page with default content,
-// and verify the content rules of the sewavillapuncak_paz redesign.
+// and verify the content rules of the Villa Puncak redesign.
 import { readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -33,7 +33,7 @@ if (/\d+\s*(menit|mnt)\b/i.test(html)) fail('Travel times in minutes are not all
 if (count(/class="villa-card/g) !== 10) fail(`Expected 10 villa cards, got ${count(/class="villa-card/g)}`);
 for (const id of ['top', 'tentang', 'villa', 'fasilitas', 'lokasi', 'cara', 'pesan', 'faq']) if (!html.includes(`id="${id}"`)) fail(`Missing section #${id}`);
 for (const tag of ['og:title', 'og:description', 'twitter:title', 'twitter:description', 'og:locale" content="id_ID']) if (!html.includes(tag)) fail(`Missing meta ${tag}`);
-if (!html.includes('<title>sewavillapuncak_paz · Sewa Villa di Puncak Bogor</title>')) fail('Wrong <title>');
+if (!html.includes('<title>Villa Puncak · Sewa Villa di Puncak Bogor</title>')) fail('Wrong <title>');
 if (!/<a class="skip-link"/.test(html)) fail('Missing skip link');
 for (const m of html.matchAll(/<(input|select|textarea)\b[^>]*\bid="([^"]+)"/g)) if (!html.includes(`for="${m[2]}"`)) fail(`Input #${m[2]} has no <label>`);
 // Villa detail pages

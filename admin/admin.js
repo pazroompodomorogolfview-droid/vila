@@ -1,5 +1,5 @@
 /* =========================================================
-   sewavillapuncak_paz — admin panel (vanilla JS, no dependencies)
+   Villa Puncak — admin panel (vanilla JS, no dependencies)
    ========================================================= */
 (() => {
   'use strict';
@@ -146,7 +146,7 @@
     $$('[data-tab]').forEach((a) => a.classList.toggle('active', a.dataset.tab === state.tab));
     $('#page-title').textContent = TAB[state.tab].label;
     $('#page-sub').textContent = TAB[state.tab].sub;
-    document.title = `${TAB[state.tab].label} — Admin sewavillapuncak_paz`;
+    document.title = `${TAB[state.tab].label} — Admin Villa Puncak`;
     document.body.classList.remove('menu-open');
     render(true);
   }
@@ -912,7 +912,7 @@
             field({ k: 'image', label: 'Foto latar', type: 'image', help: 'Dipakai untuk gambar saat dibagikan (WhatsApp/Facebook), dan sebagai latar bila video dimatikan atau memakai video Anda sendiri. Saat video contoh aktif, layar pertama memakai cuplikan video.' }, c.hero),
             field({ k: 'imageAlt', label: 'Keterangan foto (dibaca Google)', full: true }, c.hero))),
         about: () => [
-          card({ title: 'Tentang kami', desc: 'Perkenalan singkat sewavillapuncak_paz.', acts: viewLink('tentang') },
+          card({ title: 'Tentang kami', desc: 'Perkenalan singkat Villa Puncak.', acts: viewLink('tentang') },
             grid(
               field({ k: 'title', label: 'Judul', full: true }, c.about),
               field({ k: 'text', label: 'Isi', type: 'textarea', rows: 5, full: true, help: 'Tekan Enter dua kali untuk membuat paragraf baru.' }, c.about),
