@@ -1,4 +1,5 @@
-// POST /api/bookings — public booking request from the website form.
+// POST /api/bookings — public request from the website form: "survey" (no payment, dates stay
+// open) or "dp" (DP paid by QRIS, proof uploaded: the dates are held as "dp-masuk").
 // GET / PATCH / DELETE — admin: list, update status/notes, delete.
 import { randomUUID } from 'node:crypto';
 import { getContent, listBookings, getBooking, putBooking, deleteBooking, rateLimit } from '../lib/store.js';
@@ -6,7 +7,9 @@ import { withDefaults } from '../lib/defaults.js';
 import { json, fail, readJson, handle, requireAdmin, clientIp, HttpError } from '../lib/http.js';
 import { BLOCKING, findClash } from '../lib/availability.js';
 
-const STATUSES = ['baru', 'dikonfirmasi', 'lunas', 'selesai', 'batal'];
+const STATUSES = ['baru', 'dp-masuk', 'dikonfirmasi', 'lunas', 'selesai', 'batal'];
+// A payment proof must be a file our own /api/payment-proof endpoint stored.
+const PROOF = /^(\/uploads\/proofs\/|https:\/\/[a-z0-9]+\.public\.blob\.vercel-storage\.com\/proofs\/)[\w.-]+\.(jpg|png|webp)$/i;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
 const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
@@ -40,14 +43,27 @@ export const POST = handle(async (request) => {
   const villa = b.villa ? content.villas.find((v) => v.id === b.villa) : null;
   if (b.villa && !villa) throw new HttpError('Villa tidak ditemukan.');
   if (manual && !villa) throw new HttpError('Pilih villa yang tanggalnya ditutup.');
-  const status = manual ? (BLOCKING.includes(b.status) ? b.status : 'dikonfirmasi') : 'baru';
+  const type = manual ? 'admin' : b.type === 'dp' ? 'dp' : 'survey';
+  const proofUrl = type === 'dp' ? String(b.proofUrl || '') : '';
+  if (type === 'dp') {
+    if (!villa) throw new HttpError('Pilih villa dulu untuk membayar DP.');
+    if (!PROOF.test(proofUrl)) throw new HttpError('Unggah bukti transfer DP dulu.');
+  }
+  const surveyDate = type === 'survey' && ISO.test(b.surveyDate || '') ? b.surveyDate : '';
+  const status = manual ? (BLOCKING.includes(b.status) ? b.status : 'dikonfirmasi') : type === 'dp' ? 'dp-masuk' : 'baru';
+  // DP amount from the villa's price (the client's number is never trusted).
+  const s = content.settings;
+  const total = villa && villa.price ? villa.price * nights : null;
+  const dpAmount = total ? Math.round((total * (s.dpPercent || 50)) / 100) : null;
 
   // Dates already struck out on the calendar cannot be requested (or closed twice).
   const all = villa ? await listBookings() : [];
   const clash = findClash(all, { villaId: villa?.id, checkin: b.checkin, checkout: b.checkout });
   if (clash) {
     if (manual) throw clashError(clash);
-    throw new HttpError('Sebagian tanggal itu sudah dipesan. Pilih tanggal yang belum dicoret di kalender.', 409);
+    throw new HttpError(type === 'dp'
+      ? 'Maaf, tanggal ini baru saja dipesan tamu lain. Hubungi admin via WhatsApp: DP Anda dikembalikan penuh atau dipindah ke tanggal lain.'
+      : 'Sebagian tanggal itu sudah dipesan. Pilih tanggal yang belum dicoret di kalender.', 409);
   }
 
   const booking = {
@@ -61,10 +77,14 @@ export const POST = handle(async (request) => {
     guests: Math.max(1, Math.min(500, Math.round(Number(b.guests)) || 1)),
     notes: str(b.notes, 400),
     adminNote: manual ? str(b.adminNote, 1000) : '',
+    type,
+    ...(type === 'dp' && { proofUrl, total, dpAmount, dpPercent: s.dpPercent || 50 }),
+    ...(surveyDate && { surveyDate }),
     ...(manual && { source: 'admin' }),
   };
   await putBooking(booking);
-  return json({ ok: true, id: booking.id, ...(manual && { booking }) }, 201);
+  // Short code the guest can quote on WhatsApp.
+  return json({ ok: true, id: booking.id, code: booking.id.slice(0, 8).toUpperCase(), status, dpAmount, ...(manual && { booking }) }, 201);
 });
 
 export const GET = handle(async (request) => {

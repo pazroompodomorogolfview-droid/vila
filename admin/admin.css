@@ -330,6 +330,14 @@ a.stat:hover { transform: translateY(-2px); box-shadow: 0 10px 26px -12px rgba(1
 .st { display: inline-flex; align-items: center; font-size: .7rem; font-weight: 700; padding: .18rem .55rem; border-radius: 99px; text-transform: uppercase; letter-spacing: .05em; vertical-align: middle; white-space: nowrap; }
 .st-baru { background: var(--gold-l); color: var(--gold-d); }
 .st-dikonfirmasi { background: var(--blue-l); color: var(--blue); }
+.st-dp-masuk { background: #fde7d0; color: #9a4a00; }
+.who .src.kind { background: #eef3ef; color: #2e5b45; }
+.who .src.kind.dp { background: #fde7d0; color: #9a4a00; }
+.bk-pay { display: flex; gap: .8rem; align-items: center; padding: .6rem .7rem; margin: .2rem 0 .4rem; border-radius: 10px; background: #fff7ee; border: 1px solid #f3d9b8; }
+.bk-pay .proof { flex: none; display: block; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid #e8d2b5; background: #fff; }
+.bk-pay .proof img { width: 100%; height: 100%; object-fit: cover; }
+.bk-pay > div { display: grid; gap: .15rem; font-size: .86rem; }
+.bk-pay a { font-weight: 600; }
 .st-lunas { background: var(--green-l); color: var(--green); }
 .st-selesai { background: #ececec; color: #555; }
 .st-batal { background: var(--red-l); color: var(--red); }

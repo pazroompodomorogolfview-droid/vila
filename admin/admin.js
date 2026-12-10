@@ -14,7 +14,10 @@
   const addDaysISO = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
   const waNumber = (p) => String(p || '').replace(/\D/g, '').replace(/^0/, '62');
   const waPretty = (n) => waNumber(n).replace(/^62(\d{3})(\d{4})(\d+)$/, '+62 $1-$2-$3');
-  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const cap = (s) => (s === 'dp-masuk' ? 'DP masuk' : s.charAt(0).toUpperCase() + s.slice(1));
+  const rupiah = (n) => `Rp${Math.round(Number(n) || 0).toLocaleString('id-ID')}`;
+  /** Needs the admin's attention: a survey request to answer or a DP proof to check. */
+  const isOpen = (b) => b.status === 'baru' || b.status === 'dp-masuk';
 
   /** h('div.cls#id', {attrs / onEvent}, ...children) — tiny DOM builder */
   function h(tag, attrs, ...kids) {
@@ -318,6 +321,12 @@
           oninput: (e) => set(Number(e.target.value.replace(/\D/g, '')) || 0),
           onblur: (e) => { e.target.value = fmt(); } })));
       }
+      case 'optmoney': { // empty = not set (null)
+        const fmt = () => (obj[def.k] ? Number(obj[def.k]).toLocaleString('id-ID') : '');
+        return wrap(h('div.money', h('input', { inputMode: 'numeric', value: fmt(), placeholder: def.placeholder || 'Belum diisi',
+          oninput: (e) => { const n = Number(e.target.value.replace(/\D/g, '')); set(n > 0 ? n : null); },
+          onblur: (e) => { e.target.value = fmt(); } })));
+      }
       case 'select':
         return wrap(h('select', { onchange: (e) => set(e.target.value) }, def.options.map(([v, t]) => h('option', { value: v, selected: obj[def.k] === v }, t))));
       case 'checkbox':
@@ -398,7 +407,8 @@
 
   /* =================== bookings helpers =================== */
   const STATUS_INFO = {
-    baru: 'Baru masuk dari website, belum dibalas. Tanggal BELUM dicoret di kalender.',
+    baru: 'Minta survey atau bertanya dari website, belum bayar. Tanggal BELUM dicoret di kalender.',
+    'dp-masuk': 'Tamu sudah bayar DP via QRIS dan mengunggah bukti. Tanggal SUDAH dikunci. Cek bukti transfer, lalu konfirmasi (atau batalkan bila tidak valid).',
     dikonfirmasi: 'Villa tersedia dan tamu sudah setuju. Tanggal dicoret di kalender website.',
     lunas: 'Tamu sudah membayar (DP/pelunasan). Tanggal tetap dicoret.',
     selesai: 'Tamu sudah check-out.',
@@ -406,13 +416,14 @@
   };
   const NEXT = {
     baru: ['dikonfirmasi', 'Konfirmasi pesanan'],
+    'dp-masuk': ['dikonfirmasi', 'Bukti DP valid, konfirmasi'],
     dikonfirmasi: ['lunas', 'Tandai sudah bayar'],
     lunas: ['selesai', 'Tandai selesai'],
   };
   const legend = () => h('div.legend', Object.entries(STATUS_INFO).map(([s, t]) => h('div', h(`span.st.st-${s}`, s), t)));
 
   function updateBadge() {
-    const n = state.bookings.filter((b) => b.status === 'baru').length;
+    const n = state.bookings.filter(isOpen).length;
     $$('[data-badge]').forEach((el) => { el.hidden = !n; el.textContent = n; });
   }
   async function patchBooking(b, patch, msg) {
@@ -434,9 +445,10 @@
   function bookingCard(b) {
     const next = NEXT[b.status];
     const wa = guestWa(b);
-    return h(`article.bk${b.status === 'baru' ? '.is-baru' : ''}`,
+    return h(`article.bk${isOpen(b) ? '.is-baru' : ''}`,
       h('div.bk-head',
-        h('div.who', h('b', b.name), h(`span.st.st-${b.status}`, b.status), b.source === 'admin' && h('span.src', 'dicatat admin'), h('br'),
+        h('div.who', h('b', b.name), h(`span.st.st-${b.status}`, cap(b.status)), b.source === 'admin' && h('span.src', 'dicatat admin'),
+          b.type === 'survey' && h('span.src.kind', 'minta survey'), b.type === 'dp' && h('span.src.kind.dp', 'DP via QRIS'), h('br'),
           wa ? h('a', { href: wa, target: '_blank', rel: 'noopener', title: 'Chat via WhatsApp' }, waPretty(b.phone)) : h('small.help', 'Cari chat tamu ini di WhatsApp admin')),
         h('div.amt', h('b', `${b.nights} malam`), h('small', `${b.guests} tamu`))),
       h('div.bk-info',
@@ -448,12 +460,20 @@
         state.content.villas.map((v) => h('option', { value: v.id, selected: b.villaId === v.id }, v.name)))),
         h('div', h('span', 'Tanggal menginap'), h('b', `${fmtDate(b.checkin, { day: 'numeric', month: 'short' })} → ${fmtDate(b.checkout, { day: 'numeric', month: 'short', year: 'numeric' })}`)),
         h('div', h('span', 'Jumlah tamu'), h('b', `${b.guests} orang`))),
+      b.type === 'dp' && h('div.bk-pay',
+        b.proofUrl && h('a.proof', { href: b.proofUrl, target: '_blank', rel: 'noopener', title: 'Buka bukti transfer' }, h('img', { src: b.proofUrl, alt: 'Bukti transfer DP', loading: 'lazy' })),
+        h('div',
+          h('b', b.dpAmount ? `DP ${rupiah(b.dpAmount)}` : 'DP (nominal dari chat WhatsApp)'),
+          b.total && h('small', `Total ${rupiah(b.total)} · DP ${b.dpPercent || 50}%`),
+          b.proofUrl && h('a', { href: b.proofUrl, target: '_blank', rel: 'noopener' }, 'Lihat bukti transfer ↗'),
+          b.status === 'dp-masuk' && h('small.help', 'Cocokkan nominal dan nama di bukti dengan mutasi QRIS Anda sebelum konfirmasi.'))),
+      b.type === 'survey' && h('div.bk-note', h('b', 'Minta survey: '), b.surveyDate ? `rencana survey ${fmtDate(b.surveyDate, { weekday: 'long', day: 'numeric', month: 'long' })}. ` : 'jadwal survey belum ditentukan. ', 'Tanggal belum dikunci sampai DP dibayar.'),
       b.notes && h('div.bk-note', h('b', 'Pesan tamu: '), b.notes),
       h('div.bk-act',
         wa && h('a.btn.sm.wa', { href: wa, target: '_blank', rel: 'noopener' }, svg(IC.wa), 'Balas via WhatsApp'),
         next && h('button.btn.sm.green', { onclick: async () => {
           if (next[0] === 'dikonfirmasi' && !b.villaId) return toast('Pilih villanya dulu agar tanggal bisa dicoret di kalender.', true);
-          if (await patchBooking(b, { status: next[0] }, next[0] === 'dikonfirmasi' ? 'Dikonfirmasi. Tanggal kini dicoret di kalender website.' : `Status: ${cap(next[0])}`)) render();
+          if (await patchBooking(b, { status: next[0] }, next[0] === 'dikonfirmasi' ? 'Dikonfirmasi. Tanggal dicoret di kalender website.' : `Status: ${cap(next[0])}`)) render();
         } }, `✓ ${next[1]}`),
         h('span.spacer'),
         h('label', 'Status',
@@ -506,7 +526,7 @@
   }
 
   function exportCsv(list) {
-    const cols = [['createdAt', 'Masuk'], ['status', 'Status'], ['name', 'Nama'], ['phone', 'WhatsApp'], ['villa', 'Villa'], ['checkin', 'Check-in'], ['checkout', 'Check-out'], ['nights', 'Malam'], ['guests', 'Tamu'], ['notes', 'Catatan tamu'], ['adminNote', 'Catatan internal']];
+    const cols = [['createdAt', 'Masuk'], ['status', 'Status'], ['name', 'Nama'], ['phone', 'WhatsApp'], ['villa', 'Villa'], ['checkin', 'Check-in'], ['checkout', 'Check-out'], ['nights', 'Malam'], ['guests', 'Tamu'], ['notes', 'Catatan tamu'], ['type', 'Jenis'], ['surveyDate', 'Rencana survey'], ['dpAmount', 'DP (Rp)'], ['proofUrl', 'Bukti transfer'], ['adminNote', 'Catatan internal']];
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = [cols.map((c) => q(c[1])).join(','), ...list.map((b) => cols.map(([k]) => q(k === 'villa' ? villaOf(b) : b[k])).join(','))].join('\n');
     const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })), download: `reservasi-villa-${todayISO()}.csv` });
@@ -758,6 +778,7 @@
       field({ k: 'bedrooms', label: 'Kamar tidur', type: 'optnum' }, villa),
       field({ k: 'bathrooms', label: 'Kamar mandi', type: 'optnum' }, villa),
       field({ k: 'capacity', label: 'Maksimal tamu', type: 'optnum', help: 'Dipakai untuk filter "20+ orang" dan "30+ orang".' }, villa),
+      field({ k: 'price', label: 'Harga per malam (Rp)', type: 'optmoney', placeholder: 'mis. 2.500.000', help: 'Untuk menghitung DP otomatis saat tamu memilih "Langsung DP". Kosongkan bila harga berubah-ubah: tamu diminta menanyakan nominal DP ke admin.' }, villa),
       featureBoxes,
       field({ k: 'description', label: 'Keterangan singkat (opsional)', type: 'textarea', rows: 2, full: true, ideal: 140, help: 'Satu kalimat, tampil di kartu villa. Mis. "Kolam renang pribadi dan aula."' }, villa),
       field({ k: 'details', label: 'Detail lengkap (halaman villa)', type: 'textarea', rows: 6, full: true, max: 4000, placeholder: 'Ceritakan villa: tata ruang, kamar, dapur, area luar, aturan rumah. Pisahkan paragraf dengan baris kosong.', help: 'Tampil di bagian "Tentang villa ini" pada halaman detail.' }, villa),
@@ -782,7 +803,7 @@
     ringkasan() {
       const today = todayISO(), week = addDaysISO(today, 7), month = today.slice(0, 7);
       const bs = state.bookings;
-      const fresh = bs.filter((b) => b.status === 'baru');
+      const fresh = bs.filter(isOpen);
       const upcoming = bs.filter((b) => b.status !== 'batal' && b.checkin >= today).sort((a, b) => a.checkin.localeCompare(b.checkin));
       const thisWeek = upcoming.filter((b) => b.checkin <= week);
       const monthGuests = bs.filter((b) => ['dikonfirmasi', 'lunas', 'selesai'].includes(b.status) && b.checkin.startsWith(month)).reduce((s, b) => s + (Number(b.guests) || 0), 0);
@@ -797,7 +818,7 @@
       return [
         h('div.greet', h('h2', `${greet} 👋`), h('p', new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))),
         fresh.length > 0 && h('div.alert', h('span.ic', svg(IC.bell)),
-          h('div', h('b', `${fresh.length} permintaan baru menunggu balasan`), h('span', 'Balas lewat WhatsApp, lalu klik "Konfirmasi pesanan" jika villa tersedia.')),
+          h('div', h('b', `${fresh.length} reservasi menunggu tindakan`), h('span', 'Cek bukti DP yang masuk, atau balas permintaan survey lewat WhatsApp.')),
           h('button.btn.primary', { onclick: showStatus('baru') }, 'Lihat permintaan')),
         h('div.stats',
           stat(IC.bell, 'gold', 'Permintaan baru', fresh.length, 'menunggu balasan', showStatus('baru')),
@@ -861,7 +882,7 @@
       const c = state.content;
       const featureNames = state.meta.features || {};
       return [
-        tip('Harga <b>tidak</b> ditampilkan di website. Calon tamu menanyakan harga dan tanggal kosong lewat WhatsApp.'),
+        tip('Isi <b>Harga per malam</b> di Edit villa agar nominal DP dihitung otomatis di formulir pesan. Tanpa harga, tamu diminta menanyakan nominal DP lewat WhatsApp.'),
         card({ title: `Villa (${villas.length})`, desc: 'Klik "Edit" untuk mengubah data villa. Urutan di sini sama dengan di website.',
           acts: [viewLink('villa'), h('button.btn.gold.sm', { onclick: () => openVillaEditor(null) }, svg(IC.plus), 'Tambah villa')] },
         h('div.room-grid',
@@ -988,6 +1009,10 @@
             field({ k: 'address', label: 'Area usaha (untuk Google)', full: true, placeholder: 'Cisarua, Bogor, Jawa Barat' }, s),
             field({ k: 'mapsQuery', label: 'Kata kunci peta', full: true, help: 'Teks yang dicari di Google Maps untuk menampilkan peta, mis. Cisarua, Bogor, Jawa Barat.' }, s),
             h('a.view-link', { href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.mapsQuery)}`, target: '_blank', rel: 'noopener' }, 'Cek di Google Maps ↗'))),
+        card({ title: 'Pembayaran DP (QRIS)', desc: 'Tamu yang memilih "Langsung DP" scan QRIS ini, membayar, lalu wajib mengunggah bukti transfer sebelum bisa konfirmasi booking.' },
+          grid(
+            field({ k: 'dpPercent', label: 'Besar DP (% dari total)', type: 'optnum', help: 'Contoh 50 = DP 50%. Dipakai bila villa punya harga per malam.' }, s),
+            field({ k: 'qris', label: 'Gambar QRIS', type: 'image', help: 'Pakai gambar QRIS asli dari bank/aplikasi Anda (jangan dikompres berlebihan agar tetap bisa di-scan).' }, s))),
         card({ title: 'Jam check-in & check-out' },
           grid(
             field({ k: 'checkin', label: 'Check-in mulai', inputType: 'time' }, s),
