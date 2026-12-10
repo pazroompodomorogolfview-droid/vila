@@ -262,8 +262,10 @@
 
   /* =================== image upload =================== */
   async function compress(file, maxSide = 2000) {
-    if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type)) throw new Error(`${file.name}: format harus JPG, PNG, atau WebP.`);
-    const bmp = await createImageBitmap(file);
+    if (file.type && !file.type.startsWith('image/')) throw new Error(`${file.name}: bukan file foto.`);
+    let bmp;
+    try { bmp = await createImageBitmap(file); }
+    catch { throw new Error(/heic|heif/i.test(file.type + file.name) ? 'Format HEIC (iPhone) tidak bisa dibaca browser ini. Ubah ke JPG atau unggah dari HP.' : `${file.name}: file foto rusak atau formatnya tidak didukung.`); }
     const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(bmp.width * scale);
@@ -279,7 +281,7 @@
     return url;
   }
   function pickFiles(multiple, cb) {
-    const input = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', multiple });
+    const input = h('input', { type: 'file', accept: 'image/*', multiple });
     input.addEventListener('change', () => cb([...input.files]));
     input.click();
   }
@@ -473,52 +475,92 @@
 
   /* =================== villa editor (drawer) =================== */
   const isIllustration = (src) => /images\.unsplash\.com/.test(src || '');
-  /** Extra photos for the villa page: upload many at once, caption, reorder, delete. */
-  function galleryEditor(villa) {
-    const wrap = h('div.fld.full');
-    const draw = () => {
-      const g = villa.gallery;
-      const addBtn = h('button.btn.sm.gold', { type: 'button', disabled: g.length >= 40 }, svg(IC.upload), 'Unggah foto (bisa pilih banyak)');
-      addBtn.addEventListener('click', () => pickFiles(true, async (files) => {
-        files = files.slice(0, 40 - g.length);
-        if (!files.length) return;
-        addBtn.disabled = true;
-        let done = 0;
-        for (const f of files) {
-          addBtn.replaceChildren(`Mengunggah ${done + 1} dari ${files.length}…`);
-          try { g.push({ src: await upload(f), alt: '' }); done++; markDirty(); }
-          catch (err) { toast(err.message, true); }
+  /** All photos of a villa in one place: pick or drop many at once, uploads run in parallel.
+   *  The first photo is the cover (villa.image); the rest are the gallery. */
+  const MAX_PHOTOS = 40;
+  function photosEditor(villa) {
+    let list = [villa.image && { src: villa.image, alt: villa.imageAlt || '' }, ...(villa.gallery || [])].filter(Boolean);
+    const pending = []; // { id, name, status: 'antre' | 'unggah' | 'gagal', error }
+    const commit = () => {
+      villa.image = list[0]?.src || '';
+      villa.imageAlt = list[0]?.alt || '';
+      villa.gallery = list.slice(1);
+      markDirty();
+    };
+    const wrap = h('div.fld.full.photos');
+    const busy = () => pending.some((p) => p.status !== 'gagal');
+
+    async function addFiles(files) {
+      files = files.filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
+      const room = MAX_PHOTOS - list.length - pending.filter((p) => p.status !== 'gagal').length;
+      if (!files.length) return toast('Pilih file foto (JPG, PNG, atau WebP).', true);
+      if (room <= 0) return toast(`Maksimal ${MAX_PHOTOS} foto per villa.`, true);
+      if (files.length > room) toast(`Hanya ${room} foto pertama yang diunggah (maks ${MAX_PHOTOS} foto per villa).`, true);
+      const jobs = files.slice(0, room).map((file, i) => ({ id: `${Date.now()}-${i}`, name: file.name, file, status: 'antre' }));
+      pending.push(...jobs);
+      draw();
+      let ok = 0;
+      const queue = [...jobs];
+      const worker = async () => {
+        for (let job = queue.shift(); job; job = queue.shift()) {
+          job.status = 'unggah'; draw();
+          try {
+            const src = await upload(job.file);
+            list.push({ src, alt: '' }); commit(); ok++;
+            pending.splice(pending.indexOf(job), 1);
+          } catch (err) { job.status = 'gagal'; job.error = err.message; }
+          draw();
         }
-        if (done) toast(`${done} foto ditambahkan. Jangan lupa klik Simpan.`);
-        draw();
-      }));
-      const linkBtn = h('button.link', { type: 'button', onclick: () => {
-        const v = (prompt('Tempel link gambar (https://…)') || '').trim();
-        if (!v) return;
-        if (!/^https?:\/\//.test(v)) return toast('Link harus diawali https://', true);
-        g.push({ src: v, alt: '' }); markDirty(); draw();
-      } }, 'atau tambah dari link gambar');
+      };
+      await Promise.all([worker(), worker(), worker()]); // 3 uploads at a time
+      const failed = jobs.filter((j) => j.status === 'gagal').length;
+      if (ok) toast(`${ok} foto berhasil diunggah${failed ? `, ${failed} gagal` : ''}. Klik Simpan agar tampil di website.`, Boolean(failed));
+      else if (failed) toast(`${failed} foto gagal diunggah. Lihat keterangan di kotak merah.`, true);
+    }
+
+    const draw = () => {
+      const total = list.length;
+      const uploading = pending.filter((p) => p.status !== 'gagal').length;
+      const pickBtn = h('button.btn.gold', { type: 'button', disabled: total + uploading >= MAX_PHOTOS, onclick: () => pickFiles(true, addFiles) },
+        svg(IC.upload), uploading ? `Mengunggah… (${uploading} tersisa)` : 'Pilih foto (bisa banyak sekaligus)');
+      const drop = h('div.dropzone', pickBtn,
+        h('p', 'atau seret & lepas banyak foto ke kotak ini'),
+        h('small', `JPG, PNG, atau WebP · ${total}/${MAX_PHOTOS} foto · otomatis diperkecil agar website cepat`));
+      ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+      ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+      drop.addEventListener('drop', (e) => addFiles([...(e.dataTransfer?.files || [])]));
+
+      const cells = list.map((p, i) => h(`div.gal-cell${i === 0 ? '.is-cover' : ''}`,
+        h('div.gal-ph', { style: `background-image:url("${thumbUrl(p.src)}")` },
+          h('span.pos', i === 0 ? '★ Sampul' : `#${i + 1}`),
+          isIllustration(p.src) && h('span.tg', 'Ilustrasi')),
+        h('input.input', { value: p.alt, placeholder: 'Keterangan, mis. Kolam renang', maxLength: 160, 'aria-label': `Keterangan foto ${i + 1}`,
+          oninput: (e) => { p.alt = e.target.value; commit(); } }),
+        h('div.gal-acts',
+          h('button.icon-btn', { type: 'button', title: 'Geser ke kiri', disabled: i === 0, onclick: () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; commit(); draw(); } }, svg(IC.left)),
+          h('button.icon-btn', { type: 'button', title: 'Geser ke kanan', disabled: i === total - 1, onclick: () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; commit(); draw(); } }, svg(IC.right)),
+          h('button.icon-btn', { type: 'button', title: 'Jadikan sampul', disabled: i === 0, onclick: () => { list.unshift(...list.splice(i, 1)); commit(); draw(); } }, '★'),
+          h('button.icon-btn.danger', { type: 'button', title: 'Hapus foto', onclick: () => { list.splice(i, 1); commit(); draw(); } }, svg(IC.trash)))));
+      const waits = pending.map((p) => h(`div.gal-cell.pending${p.status === 'gagal' ? '.failed' : ''}`,
+        h('div.gal-ph', p.status === 'gagal' ? h('span.err', p.error || 'Gagal') : h('span.spin', p.status === 'unggah' ? 'Mengunggah…' : 'Antre…')),
+        h('small.name', p.name),
+        p.status === 'gagal' && h('button.btn.sm', { type: 'button', onclick: () => { pending.splice(pending.indexOf(p), 1); draw(); } }, 'Tutup')));
+
       wrap.replaceChildren(
-        h('span', `Galeri foto (${g.length}/40)`),
-        g.length
-          ? h('div.gal-admin', g.map((p, i) => h('div.gal-cell',
-            h('div.gal-ph', { style: `background-image:url("${thumbUrl(p.src)}")` }, h('span.pos', `#${i + 2}`)),
-            h('input.input', { value: p.alt, placeholder: 'Keterangan, mis. Kolam renang', maxLength: 160, 'aria-label': `Keterangan foto ${i + 2}`,
-              oninput: (e) => { p.alt = e.target.value; markDirty(); } }),
-            h('div.gal-acts',
-              h('button.icon-btn', { type: 'button', title: 'Geser ke kiri', disabled: i === 0, onclick: () => { move(g, i, -1); draw(); } }, svg(IC.left)),
-              h('button.icon-btn', { type: 'button', title: 'Geser ke kanan', disabled: i === g.length - 1, onclick: () => { move(g, i, 1); draw(); } }, svg(IC.right)),
-              h('button.icon-btn', { type: 'button', title: 'Jadikan foto utama', onclick: () => {
-                const old = villa.image; villa.image = p.src; g.splice(i, 1);
-                if (old) g.unshift({ src: old, alt: '' });
-                markDirty(); toast('Foto utama diganti. Buka ulang editor untuk melihat sampulnya.'); draw();
-              } }, '★'),
-              h('button.icon-btn.danger', { type: 'button', title: 'Hapus foto', onclick: () => { g.splice(i, 1); markDirty(); draw(); } }, svg(IC.trash))))))
-          : h('div.empty.small', svg(IC.img), 'Belum ada foto tambahan. Foto kamar, kolam, ruang tamu, dan view membantu tamu memutuskan.'),
-        h('div.row', addBtn), linkBtn,
-        h('small', 'Foto tampil di halaman villa dan bisa diperbesar. Urutan di sini = urutan di website. Foto utama selalu tampil pertama.'));
+        h('span', `Foto villa (${total}/${MAX_PHOTOS})`),
+        drop,
+        total || pending.length ? h('div.gal-admin', cells, waits) : null,
+        h('small', 'Foto pertama (★ Sampul) tampil di kartu daftar villa. Semua foto tampil di halaman villa dan bisa diperbesar. Tombol ★ menjadikan foto sebagai sampul.'),
+        h('button.link', { type: 'button', onclick: () => {
+          const v = (prompt('Tempel link gambar (https://…)') || '').trim();
+          if (!v) return;
+          if (!/^https?:\/\//.test(v)) return toast('Link harus diawali https://', true);
+          if (list.length >= MAX_PHOTOS) return toast(`Maksimal ${MAX_PHOTOS} foto per villa.`, true);
+          list.push({ src: v, alt: '' }); commit(); draw();
+        } }, '+ tambah foto dari link gambar'));
     };
     draw();
+    wrap.isBusy = busy;
     return wrap;
   }
 
@@ -602,7 +644,10 @@
           villa.features = e.target.checked ? [...villa.features, k] : villa.features.filter((x) => x !== k);
         } }), text))),
       h('small', '"Kolam renang" juga dipakai untuk filter "Ada kolam renang" di website.'));
+    const photos = photosEditor(villa);
     const body = grid(
+      label('Foto villa'),
+      photos,
       label('Informasi villa'),
       field({ k: 'name', label: 'Nama villa', placeholder: 'mis. Villa Dinar 2', full: true }, villa),
       field({ k: 'area', label: 'Area / alamat singkat', placeholder: 'mis. Jl. Ciburial Km 85, Tugu, Cisarua', full: true }, villa),
@@ -614,14 +659,12 @@
       field({ k: 'description', label: 'Keterangan singkat (opsional)', type: 'textarea', rows: 2, full: true, ideal: 140, help: 'Satu kalimat, tampil di kartu villa. Mis. "Kolam renang pribadi dan aula."' }, villa),
       field({ k: 'details', label: 'Detail lengkap (halaman villa)', type: 'textarea', rows: 6, full: true, max: 4000, placeholder: 'Ceritakan villa: tata ruang, kamar, dapur, area luar, aturan rumah. Pisahkan paragraf dengan baris kosong.', help: 'Tampil di bagian "Tentang villa ini" pada halaman detail.' }, villa),
       field({ k: 'mapsUrl', label: 'Link Google Maps (opsional)', placeholder: 'https://maps.app.goo.gl/…', full: true, help: 'Buka lokasi villa di Google Maps → Bagikan → Salin link.' }, villa),
-      label('Foto villa'),
-      field({ k: 'image', label: 'Foto utama', type: 'image', help: 'Foto sampul di kartu villa. Foto contoh diberi label "Foto ilustrasi" di website.' }, villa),
-      galleryEditor(villa),
       label('Video villa'),
       videosEditor(villa),
     );
     openDrawer(isNew ? 'Tambah villa' : `Edit: ${villa.name}`, body, async () => {
       if (!villa.name.trim()) { toast('Nama villa wajib diisi.', true); return false; }
+      if (photos.isBusy()) { toast('Tunggu sampai semua foto selesai diunggah.', true); return false; }
       const backup = JSON.stringify(state.content);
       if (isNew) state.content.villas.push(villa); else state.content.villas[index] = villa;
       const ok = await saveContent();
