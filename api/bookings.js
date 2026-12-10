@@ -4,16 +4,24 @@ import { randomUUID } from 'node:crypto';
 import { getContent, listBookings, getBooking, putBooking, deleteBooking, rateLimit } from '../lib/store.js';
 import { withDefaults } from '../lib/defaults.js';
 import { json, fail, readJson, handle, requireAdmin, clientIp, HttpError } from '../lib/http.js';
+import { BLOCKING, findClash } from '../lib/availability.js';
 
 const STATUSES = ['baru', 'dikonfirmasi', 'lunas', 'selesai', 'batal'];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
 const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const fmt = (iso) => parse(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const clashError = (c) => new HttpError(`Tanggal bentrok dengan pesanan ${c.name} (${fmt(c.checkin)}–${fmt(c.checkout)}). Batalkan atau ubah pesanan itu dulu.`, 409);
 
 export const POST = handle(async (request) => {
   const b = await readJson(request, 5000);
-  if (b.website) return json({ ok: true }); // honeypot: silently ignore bots
-  if (!(await rateLimit(`book:${clientIp(request)}`, 10, 3600))) return fail('Terlalu banyak permintaan.', 429);
+  // Admin "Tutup tanggal": a booking made outside the website (WhatsApp, phone, other platforms).
+  const manual = b.manual === true;
+  if (manual) requireAdmin(request);
+  else {
+    if (b.website) return json({ ok: true }); // honeypot: silently ignore bots
+    if (!(await rateLimit(`book:${clientIp(request)}`, 10, 3600))) return fail('Terlalu banyak permintaan.', 429);
+  }
 
   const name = str(b.name, 80);
   // The website form has no phone field (the guest is already chatting on WhatsApp); kept optional.
@@ -31,21 +39,32 @@ export const POST = handle(async (request) => {
   const content = withDefaults(await getContent());
   const villa = b.villa ? content.villas.find((v) => v.id === b.villa) : null;
   if (b.villa && !villa) throw new HttpError('Villa tidak ditemukan.');
+  if (manual && !villa) throw new HttpError('Pilih villa yang tanggalnya ditutup.');
+  const status = manual ? (BLOCKING.includes(b.status) ? b.status : 'dikonfirmasi') : 'baru';
+
+  // Dates already struck out on the calendar cannot be requested (or closed twice).
+  const all = villa ? await listBookings() : [];
+  const clash = findClash(all, { villaId: villa?.id, checkin: b.checkin, checkout: b.checkout });
+  if (clash) {
+    if (manual) throw clashError(clash);
+    throw new HttpError('Sebagian tanggal itu sudah dipesan. Pilih tanggal yang belum dicoret di kalender.', 409);
+  }
 
   const booking = {
     id: randomUUID(),
     createdAt: new Date().toISOString(),
-    status: 'baru',
+    status,
     name, phone,
     villaId: villa ? villa.id : '',
     villaName: villa ? villa.name : 'Minta rekomendasi admin',
     checkin: b.checkin, checkout: b.checkout, nights,
     guests: Math.max(1, Math.min(500, Math.round(Number(b.guests)) || 1)),
     notes: str(b.notes, 400),
-    adminNote: '',
+    adminNote: manual ? str(b.adminNote, 1000) : '',
+    ...(manual && { source: 'admin' }),
   };
   await putBooking(booking);
-  return json({ ok: true, id: booking.id }, 201);
+  return json({ ok: true, id: booking.id, ...(manual && { booking }) }, 201);
 });
 
 export const GET = handle(async (request) => {
@@ -56,12 +75,24 @@ export const GET = handle(async (request) => {
 
 export const PATCH = handle(async (request) => {
   requireAdmin(request);
-  const { id, status, adminNote } = await readJson(request, 5000);
+  const { id, status, adminNote, villa } = await readJson(request, 5000);
   const booking = await getBooking(String(id));
   if (!booking) throw new HttpError('Reservasi tidak ditemukan.', 404);
+  if (villa !== undefined) { // assign a villa (e.g. a "minta rekomendasi" request)
+    if (villa === '') { booking.villaId = ''; booking.villaName = 'Minta rekomendasi admin'; }
+    else {
+      const v = withDefaults(await getContent()).villas.find((x) => x.id === villa);
+      if (!v) throw new HttpError('Villa tidak ditemukan.');
+      booking.villaId = v.id; booking.villaName = v.name;
+    }
+  }
   if (status !== undefined) {
     if (!STATUSES.includes(status)) throw new HttpError('Status tidak valid.');
     booking.status = status;
+  }
+  if (BLOCKING.includes(booking.status)) {
+    const clash = findClash(await listBookings(), booking, booking.id);
+    if (clash) throw clashError(clash);
   }
   if (adminNote !== undefined) booking.adminNote = str(adminNote, 1000);
   booking.updatedAt = new Date().toISOString();

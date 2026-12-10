@@ -44,6 +44,15 @@ for (const need of ['<h1>Villa Nadira</h1>', 'data-yt="dQw4w9WgXcQ"', '<video co
 for (const m of vp.matchAll(/<(input|select|textarea)\b[^>]*\bid="([^"]+)"/g)) if (!vp.includes(`for="${m[2]}"`)) fail(`Villa page input #${m[2]} has no <label>`);
 if (/\d+\s*(menit|mnt)\b/i.test(vp)) fail('Villa page: minutes not allowed');
 const vEmpty = renderVillaPage(content, content.villas[1], { origin: 'https://example.com' });
-if (!vEmpty.includes('gal-empty') || vEmpty.includes('id="vp-video"')) fail('Villa without media should show the empty gallery state and no video section');
+if (!vEmpty.includes('id="avail"') || vEmpty.includes('gal-empty') || vEmpty.includes('id="vp-video"')) fail('Villa without media should show the calendar next to the photo and no video section');
+if (!vp.includes('id="avail"') || (vp.match(/id="avail"/g) || []).length !== 1) fail('Villa page must have exactly one calendar');
+const { bookedRanges, findClash } = await import('../lib/availability.js');
+const B = (id, villaId, status, checkin, checkout) => ({ id, villaId, status, checkin, checkout, name: id });
+const bs = [B('a', 'x', 'dikonfirmasi', '2030-01-05', '2030-01-07'), B('b', 'x', 'lunas', '2030-01-07', '2030-01-09'), B('c', 'x', 'baru', '2030-01-20', '2030-01-22'), B('d', 'x', 'batal', '2030-01-25', '2030-01-26'), B('e', 'y', 'dikonfirmasi', '2030-01-10', '2030-01-12'), B('f', 'x', 'selesai', '2029-12-01', '2029-12-03')];
+if (JSON.stringify(bookedRanges(bs, 'x', '2030-01-01')) !== '[["2030-01-05","2030-01-09"]]') fail(`bookedRanges wrong: ${JSON.stringify(bookedRanges(bs, 'x', '2030-01-01'))}`);
+if (findClash(bs, { villaId: 'x', checkin: '2030-01-09', checkout: '2030-01-10' })) fail('Checkout day must stay free for the next check-in');
+if (findClash(bs, { villaId: 'x', checkin: '2030-01-03', checkout: '2030-01-05' })) fail('Arriving on a check-in day as checkout must be allowed');
+if (!findClash(bs, { villaId: 'x', checkin: '2030-01-08', checkout: '2030-01-10' })) fail('Overlap must clash');
+if (findClash(bs, { villaId: 'x', checkin: '2030-01-20', checkout: '2030-01-22' })) fail('A new request (baru) must not block dates');
 if (videoKind('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3').id !== 'dQw4w9WgXcQ' || videoKind('https://youtube.com/shorts/dQw4w9WgXcQ').type !== 'youtube') fail('YouTube detection');
 console.log(`OK — ${files.length} files, page ${Math.round(html.length / 1024)} KB, ${count(/class="villa-card/g)} villa, villa page ${Math.round(vp.length / 1024)} KB`);

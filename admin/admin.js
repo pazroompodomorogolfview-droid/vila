@@ -398,11 +398,11 @@
 
   /* =================== bookings helpers =================== */
   const STATUS_INFO = {
-    baru: 'Baru masuk dari website, belum dibalas.',
-    dikonfirmasi: 'Kamar tersedia dan tamu sudah setuju.',
-    lunas: 'Tamu sudah membayar (DP/pelunasan).',
+    baru: 'Baru masuk dari website, belum dibalas. Tanggal BELUM dicoret di kalender.',
+    dikonfirmasi: 'Villa tersedia dan tamu sudah setuju. Tanggal dicoret di kalender website.',
+    lunas: 'Tamu sudah membayar (DP/pelunasan). Tanggal tetap dicoret.',
     selesai: 'Tamu sudah check-out.',
-    batal: 'Dibatalkan atau tidak jadi.',
+    batal: 'Dibatalkan atau tidak jadi. Tanggal kembali kosong di kalender.',
   };
   const NEXT = {
     baru: ['dikonfirmasi', 'Konfirmasi pesanan'],
@@ -436,17 +436,25 @@
     const wa = guestWa(b);
     return h(`article.bk${b.status === 'baru' ? '.is-baru' : ''}`,
       h('div.bk-head',
-        h('div.who', h('b', b.name), h(`span.st.st-${b.status}`, b.status), h('br'),
+        h('div.who', h('b', b.name), h(`span.st.st-${b.status}`, b.status), b.source === 'admin' && h('span.src', 'dicatat admin'), h('br'),
           wa ? h('a', { href: wa, target: '_blank', rel: 'noopener', title: 'Chat via WhatsApp' }, waPretty(b.phone)) : h('small.help', 'Cari chat tamu ini di WhatsApp admin')),
         h('div.amt', h('b', `${b.nights} malam`), h('small', `${b.guests} tamu`))),
       h('div.bk-info',
-        h('div', h('span', 'Villa'), h('b', villaOf(b))),
+        h('div', h('span', 'Villa'), h('select.input.bk-villa', { 'aria-label': 'Villa untuk reservasi ini', onchange: async (e) => {
+          const prev = b.villaId || '';
+          if (!(await patchBooking(b, { villa: e.target.value }, 'Villa diperbarui.'))) e.target.value = prev;
+          render();
+        } }, h('option', { value: '', selected: !b.villaId }, 'Belum dipilih (minta rekomendasi)'),
+        state.content.villas.map((v) => h('option', { value: v.id, selected: b.villaId === v.id }, v.name)))),
         h('div', h('span', 'Tanggal menginap'), h('b', `${fmtDate(b.checkin, { day: 'numeric', month: 'short' })} → ${fmtDate(b.checkout, { day: 'numeric', month: 'short', year: 'numeric' })}`)),
         h('div', h('span', 'Jumlah tamu'), h('b', `${b.guests} orang`))),
       b.notes && h('div.bk-note', h('b', 'Pesan tamu: '), b.notes),
       h('div.bk-act',
         wa && h('a.btn.sm.wa', { href: wa, target: '_blank', rel: 'noopener' }, svg(IC.wa), 'Balas via WhatsApp'),
-        next && h('button.btn.sm.green', { onclick: async () => { if (await patchBooking(b, { status: next[0] }, `Status: ${cap(next[0])}`)) render(); } }, `✓ ${next[1]}`),
+        next && h('button.btn.sm.green', { onclick: async () => {
+          if (next[0] === 'dikonfirmasi' && !b.villaId) return toast('Pilih villanya dulu agar tanggal bisa dicoret di kalender.', true);
+          if (await patchBooking(b, { status: next[0] }, next[0] === 'dikonfirmasi' ? 'Dikonfirmasi. Tanggal kini dicoret di kalender website.' : `Status: ${cap(next[0])}`)) render();
+        } }, `✓ ${next[1]}`),
         h('span.spacer'),
         h('label', 'Status',
           h('select', { 'aria-label': 'Ubah status', onchange: async (e) => { if (await patchBooking(b, { status: e.target.value }, `Status: ${cap(e.target.value)}`)) render(); } },
@@ -464,6 +472,39 @@
         h('textarea.input', { rows: 2, placeholder: 'Mis. DP sudah transfer 12 Des, minta extra bed…', value: b.adminNote || '',
           onchange: (e) => patchBooking(b, { adminNote: e.target.value }, 'Catatan disimpan.') })));
   }
+  /** "Tutup tanggal": record a stay booked outside the website so the calendar strikes it out. */
+  function openManualBooking() {
+    const t = todayISO();
+    const m = { villa: '', checkin: t, checkout: addDaysISO(t, 1), name: 'Pesanan luar website', guests: 1, phone: '', status: 'dikonfirmasi', adminNote: '' };
+    const villaSel = h('select', { onchange: (e) => { m.villa = e.target.value; } },
+      h('option', { value: '' }, '— Pilih villa —'), state.content.villas.map((v) => h('option', { value: v.id }, v.name)));
+    const ci = h('input', { type: 'date', value: m.checkin, min: t, onchange: (e) => { m.checkin = e.target.value; if (co.value <= m.checkin) { co.value = m.checkout = addDaysISO(m.checkin, 1); } co.min = addDaysISO(m.checkin, 1); } });
+    const co = h('input', { type: 'date', value: m.checkout, min: addDaysISO(t, 1), onchange: (e) => { m.checkout = e.target.value; } });
+    const fld = (labelText, control, help) => h('label.fld', h('span', labelText), control, help && h('small', help));
+    const body = grid(
+      tip('Untuk pesanan lewat WhatsApp langsung, telepon, atau platform lain. Tanggal yang ditutup langsung <b>dicoret</b> di kalender halaman villa.'),
+      h('label.fld.full', h('span', 'Villa'), villaSel),
+      fld('Check-in', ci),
+      fld('Check-out', co, 'Hari check-out tetap bisa dipakai tamu berikutnya untuk check-in.'),
+      field({ k: 'name', label: 'Nama tamu / keterangan', full: true, max: 80 }, m),
+      field({ k: 'phone', label: 'WhatsApp tamu (opsional)', inputType: 'tel', placeholder: '08…' }, m),
+      field({ k: 'guests', label: 'Jumlah tamu', type: 'number', min: 1 }, m),
+      field({ k: 'status', label: 'Status', type: 'select', options: [['dikonfirmasi', 'Dikonfirmasi'], ['lunas', 'Lunas']], full: true }, m),
+      field({ k: 'adminNote', label: 'Catatan internal (opsional)', type: 'textarea', rows: 2, full: true }, m),
+    );
+    openDrawer('Tutup tanggal / tambah pesanan', body, async () => {
+      if (!m.villa) { toast('Pilih villa dulu.', true); return false; }
+      if (!m.checkin || !m.checkout || m.checkout <= m.checkin) { toast('Check-out harus setelah check-in.', true); return false; }
+      try {
+        const res = await api('/api/bookings', { method: 'POST', body: { manual: true, villa: m.villa, checkin: m.checkin, checkout: m.checkout, name: m.name.trim() || 'Pesanan luar website', phone: m.phone, guests: m.guests, status: m.status, adminNote: m.adminNote } });
+        state.bookings.unshift(res.booking);
+        updateBadge(); render();
+        toast('Tanggal ditutup. Kalender website langsung ikut berubah.');
+        return true;
+      } catch (err) { toast(err.message, true); return false; }
+    });
+  }
+
   function exportCsv(list) {
     const cols = [['createdAt', 'Masuk'], ['status', 'Status'], ['name', 'Nama'], ['phone', 'WhatsApp'], ['villa', 'Villa'], ['checkin', 'Check-in'], ['checkout', 'Check-out'], ['nights', 'Malam'], ['guests', 'Tamu'], ['notes', 'Catatan tamu'], ['adminNote', 'Catatan internal']];
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -737,7 +778,7 @@
       draw();
       return [
         card({ title: 'Daftar reservasi', desc: 'Setiap pesanan juga terkirim ke WhatsApp Anda. Di sini Anda mencatat statusnya.',
-          acts: [h('button.btn.sm', { onclick: async () => {
+          acts: [h('button.btn.sm.gold', { onclick: openManualBooking }, svg(IC.plus), 'Tutup tanggal'), h('button.btn.sm', { onclick: async () => {
             try { const b = await api('/api/bookings'); state.bookings = b.bookings; updateBadge(); render(); toast('Data terbaru dimuat.'); } catch (err) { toast(err.message, true); }
           } }, 'Muat ulang'), h('button.btn.sm', { onclick: () => exportCsv(filtered()) }, 'Unduh Excel (CSV)')] },
         h('div.filters',

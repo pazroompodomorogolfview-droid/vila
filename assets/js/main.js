@@ -115,6 +115,34 @@ const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'sewavillapunca
     if (msg) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
   };
 
+  /* ---------- Live availability (confirmed bookings, dates only) ---------- */
+  const avail = {
+    villa: '', ranges: [], loaded: false, error: false, at: null,
+    /** Index of the first booked night inside [ci, co), or -1. */
+    clash(ci, co) { const a = toISO(ci), b = toISO(co); return this.ranges.findIndex(([x, y]) => x < b && a < y); },
+    isBookedNight(iso) { return this.ranges.some(([x, y]) => x <= iso && iso < y); },
+  };
+  window.PZ_AVAIL = avail;
+  let availTimer;
+  async function loadAvail(id) {
+    clearTimeout(availTimer);
+    if (!id) { Object.assign(avail, { villa: '', ranges: [], loaded: false, error: false }); document.dispatchEvent(new Event('pz:avail')); return; }
+    try {
+      const res = await fetch(`/api/availability?villa=${encodeURIComponent(id)}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      if (el.villa.value !== id) return; // the visitor picked another villa meanwhile
+      Object.assign(avail, { villa: id, ranges: data.booked || [], loaded: true, error: false, at: new Date() });
+    } catch {
+      if (el.villa.value !== id) return;
+      Object.assign(avail, { villa: id, loaded: true, error: true });
+    }
+    document.dispatchEvent(new Event('pz:avail'));
+    validate();
+    availTimer = setTimeout(() => { if (document.visibilityState === 'visible') loadAvail(id); }, 30000);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && el.villa.value) loadAvail(el.villa.value); });
+
   /** Validates the form. Shows messages only for touched fields unless `all` is true. */
   function validate(all = false) {
     const errors = {};
@@ -127,6 +155,11 @@ const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'sewavillapunca
     if (!co) errors.checkout = 'Pilih tanggal check-out.';
     else if (co < t) errors.checkout = 'Tanggal check-out tidak boleh sebelum hari ini.';
     else if (ci && co <= ci) errors.checkout = 'Check-out harus setelah tanggal check-in.';
+    if (ci && !errors.checkin && avail.villa === el.villa.value && avail.isBookedNight(toISO(ci))) {
+      errors.checkin = 'Tanggal ini sudah dipesan. Pilih tanggal yang belum dicoret.';
+    } else if (ci && co && !errors.checkin && !errors.checkout && avail.villa === el.villa.value && avail.clash(ci, co) >= 0) {
+      errors.checkout = 'Sebagian malam di rentang ini sudah dipesan. Pilih tanggal yang belum dicoret.';
+    }
 
     const guests = Number(el.guests.value);
     if (!el.guests.value) errors.guests = 'Isi jumlah tamu.';
@@ -176,12 +209,13 @@ const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'sewavillapunca
     el[k].addEventListener('change', () => { touched.add(k); if (k === 'checkin' && el.checkout.value) touched.add('checkout'); validate(); });
     el[k].addEventListener('blur', () => { if (el[k].value) { touched.add(k); validate(); } });
   });
-  el.villa.addEventListener('change', () => validate());
+  el.villa.addEventListener('change', () => { validate(); loadAvail(el.villa.value); });
 
   // "Tanya & pesan" on a villa card → select that villa and go to the form.
   $$('[data-villa]').forEach((btn) => btn.addEventListener('click', () => {
     el.villa.value = btn.dataset.villa;
     validate();
+    loadAvail(el.villa.value);
     $('#pesan').scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
     setTimeout(() => el.villa.focus({ preventScroll: true }), reducedMotion ? 0 : 600);
   }));
@@ -222,4 +256,5 @@ const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'sewavillapunca
   });
 
   validate();
+  loadAvail(el.villa.value);
 })();

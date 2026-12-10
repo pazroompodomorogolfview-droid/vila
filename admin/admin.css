@@ -440,3 +440,7 @@ a.stat:hover { transform: translateY(-2px); box-shadow: 0 10px 26px -12px rgba(1
 .gal-cell .err { font-size: .75rem; color: #BA1A1A; text-align: center; }
 .gal-cell .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .75rem; }
 @keyframes pzPulse { 50% { opacity: .4; } }
+
+/* bookings: villa picker + source tag */
+.bk-info select.bk-villa { margin-top: .2rem; padding: .35rem .5rem; font-size: .88rem; font-weight: 600; max-width: 100%; }
+.who .src { margin-left: .4rem; font-size: .72rem; padding: 1px 8px; border-radius: 99px; background: #efe7d6; color: #6b5a3a; }
