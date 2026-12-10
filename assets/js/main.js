@@ -69,6 +69,8 @@ const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'sewavillapunca
         if (reducedMotion) done(); else el.addEventListener('transitionend', done, { once: true });
       });
     }, { rootMargin: '0px 0px -5% 0px', threshold: 0.01 });
+    // Cards in a row rise one after another.
+    $$('.fac-grid, .villa-grid, .steps, .policy-grid').forEach((g) => [...g.children].forEach((ch, i) => ch.style.setProperty('--d', `${(i % 4) * 90}ms`)));
     $$('.reveal').forEach((el) => rev.observe(el));
   } else {
     $$('.reveal').forEach((el) => el.classList.remove('reveal'));
@@ -100,26 +102,76 @@ const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'sewavillapunca
   /* ---------- Hero: moving background video ---------- */
   // Loaded only after the page is ready (keeps the first paint fast), skipped for
   // reduced motion and data-saver / very slow connections — the photo stays then.
-  const heroVideo = $('.hero-video');
+  /* ---------- Background videos (hero, about, facilities, CTA) ---------- */
+  // Muted loops. The hero starts after page load; the rest load once they come near the screen.
+  // Small screens get the light 360p file when there is one. Off-screen videos pause.
   const conn = navigator.connection || {};
-  if (heroVideo && !reducedMotion && !conn.saveData && !/(^|-)2g$/.test(conn.effectiveType || '')) {
-    let visible = true;
-    const start = () => {
-      heroVideo.src = heroVideo.dataset.src;
-      heroVideo.preload = 'auto';
-      if (visible) heroVideo.play().catch(() => { /* autoplay blocked: the photo stays */ });
+  const videoOk = !reducedMotion && !conn.saveData && !/(^|-)2g$/.test(conn.effectiveType || '');
+  const bgVideos = $$('.bg-video');
+  if (bgVideos.length && videoOk) {
+    const small = window.matchMedia('(max-width: 700px)').matches;
+    const seen = new WeakMap();
+    const load = (v) => {
+      if (v.src) return;
+      v.src = (small || v.classList.contains('about-video')) && v.dataset.srcSm ? v.dataset.srcSm : v.dataset.src;
+      v.preload = 'auto';
+      if (seen.get(v)) v.play().catch(() => { /* autoplay blocked: the photo stays */ });
     };
-    heroVideo.addEventListener('playing', () => heroVideo.classList.add('is-playing'), { once: true });
-    if (document.readyState === 'complete') setTimeout(start, 300);
-    else window.addEventListener('load', () => setTimeout(start, 300), { once: true });
-    // Pause while scrolled away to save battery and data.
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(([entry]) => {
-        visible = entry.isIntersecting;
-        if (!heroVideo.src) return;
-        if (visible) heroVideo.play().catch(() => {}); else heroVideo.pause();
-      }).observe(heroVideo.parentElement);
+    bgVideos.forEach((v) => v.addEventListener('playing', () => v.classList.add('is-playing'), { once: true }));
+    const hero = bgVideos.find((v) => v.classList.contains('hero-video'));
+    if (hero) {
+      seen.set(hero, true);
+      const go = () => setTimeout(() => load(hero), 300);
+      if (document.readyState === 'complete') go(); else window.addEventListener('load', go, { once: true });
     }
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => entries.forEach((en) => {
+        const v = en.target.querySelector('.bg-video');
+        const near = en.isIntersecting;
+        seen.set(v, near);
+        if (near && v !== hero) load(v);
+        if (!v.src) return;
+        if (near) v.play().catch(() => {}); else v.pause();
+      }), { rootMargin: '200px 0px' });
+      // Start watching after the page (and the hero) has loaded, so the hero always comes first.
+      const watch = () => setTimeout(() => bgVideos.forEach((v) => io.observe(v.parentElement)), 600);
+      if (document.readyState === 'complete') watch(); else window.addEventListener('load', watch, { once: true });
+    } else bgVideos.forEach((v) => { seen.set(v, true); load(v); });
+  }
+
+  /* ---------- 3D scroll motion ---------- */
+  // --hp: 0 to 1 while the hero scrolls away. --sp: -1 (below centre) to 1 (above) for [data-depth]
+  // elements on screen. CSS turns these into perspective tilt, depth and parallax.
+  const heroBox = $('[data-hero-depth]');
+  const depthEls = $$('[data-depth]');
+  if (!reducedMotion && (heroBox || depthEls.length)) {
+    const onScreen = new Set();
+    let queued = false;
+    const clamp = (n) => Math.max(-1, Math.min(1, n));
+    const update = () => {
+      queued = false;
+      const vh = window.innerHeight;
+      if (heroBox) {
+        const r = heroBox.getBoundingClientRect();
+        if (r.bottom > -50) heroBox.style.setProperty('--hp', Math.max(0, Math.min(1, -r.top / r.height)).toFixed(4));
+      }
+      onScreen.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        el.style.setProperty('--sp', clamp((vh / 2 - (r.top + r.height / 2)) / (vh / 2 + r.height / 2)).toFixed(4));
+      });
+    };
+    const queue = () => { if (!queued) { queued = true; requestAnimationFrame(update); } };
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((en) => (en.isIntersecting ? onScreen.add(en.target) : onScreen.delete(en.target)));
+        queue();
+      }, { rootMargin: '80px 0px' });
+      depthEls.forEach((el) => io.observe(el));
+    }
+    window.addEventListener('scroll', queue, { passive: true });
+    window.addEventListener('resize', queue);
+    document.documentElement.classList.add('has-depth');
+    queue();
   }
 
   /* ---------- Booking form ---------- */

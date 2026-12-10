@@ -673,13 +673,21 @@
     return wrap;
   }
 
-  /** Moving hero background: default stock clip, own upload, a video link, or off. */
-  const HERO_VIDEO_DEFAULT = '/assets/video/villa-kolam.mp4';
-  function heroVideoField(hero) {
+  /** Moving background for a section: built-in stock clip, own upload, a video link, or off. */
+  const STOCK_VIDEOS = {
+    hero: ['/assets/video/villa-kolam.mp4', 'villa dengan kolam & taman'],
+    about: ['/assets/video/bukit-hijau.mp4', 'perbukitan hijau & langit biru'],
+    facilities: ['/assets/video/kolam-palem.mp4', 'kolam renang & pohon palem'],
+    cta: ['/assets/video/teh-awan.mp4', 'awan di atas kebun teh'],
+  };
+  function heroVideoField(obj, key = 'video', which = 'hero', title = 'Video latar bergerak') {
+    const [DEF, defName] = STOCK_VIDEOS[which];
+    const hero = { get video() { return obj[key]; }, set video(v) { obj[key] = v; } };
+    const HERO_VIDEO_DEFAULT = DEF;
     const wrap = h('div.fld.full');
     const draw = () => {
       const v = hero.video ?? HERO_VIDEO_DEFAULT;
-      const kind = !v ? 'Mati (hanya foto)' : v === HERO_VIDEO_DEFAULT ? 'Video contoh: villa dengan kolam & taman (ilustrasi)' : 'Video Anda';
+      const kind = !v ? 'Mati (hanya foto)' : v === HERO_VIDEO_DEFAULT ? `Video contoh: ${defName} (ilustrasi)` : 'Video Anda';
       const preview = v ? h('video.hero-vid-prev', { src: v, muted: true, loop: true, autoplay: true, playsInline: true }) : h('div.hero-vid-prev.off', 'Video mati — website menampilkan foto latar');
       const set = (val, msg) => { hero.video = val; markDirty(); draw(); toast(msg); };
       const upBtn = h('button.btn.sm.gold', { type: 'button' }, svg(IC.upload), 'Unggah video sendiri');
@@ -696,7 +704,7 @@
       });
       const urlIn = h('input.input', { placeholder: 'https://… (link langsung ke file .mp4)', 'aria-label': 'Link video latar' });
       wrap.replaceChildren(
-        h('span', 'Video latar bergerak'),
+        h('span', title),
         h('div.hero-vid', preview, h('div.ctl',
           h('b', kind),
           h('div.row', upBtn,
@@ -886,7 +894,7 @@
             field({ k: 'eyebrow', label: 'Teks kecil di atas judul', full: true, placeholder: 'mis. Sewa villa · Cisarua · Tugu Selatan' }, c.hero),
             field({ k: 'title', label: 'Judul', full: true, ideal: 70 }, c.hero),
             field({ k: 'lead', label: 'Kalimat pembuka', type: 'textarea', rows: 3, full: true, ideal: 220 }, c.hero),
-            heroVideoField(c.hero),
+            heroVideoField(c.hero, 'video', 'hero'),
             field({ k: 'image', label: 'Foto latar', type: 'image', help: 'Dipakai untuk gambar saat dibagikan (WhatsApp/Facebook), dan sebagai latar bila video dimatikan atau memakai video Anda sendiri. Saat video contoh aktif, layar pertama memakai cuplikan video.' }, c.hero),
             field({ k: 'imageAlt', label: 'Keterangan foto (dibaca Google)', full: true }, c.hero))),
         about: () => [
@@ -896,7 +904,8 @@
               field({ k: 'text', label: 'Isi', type: 'textarea', rows: 5, full: true, help: 'Tekan Enter dua kali untuk membuat paragraf baru.' }, c.about),
               field({ k: 'sister', label: 'Kalimat bisnis saudara (PAZROOM)', full: true, help: 'Cukup satu kalimat. Kosongkan untuk menyembunyikan.' }, c.about),
               field({ k: 'image', label: 'Foto', type: 'image' }, c.about),
-              field({ k: 'imageAlt', label: 'Keterangan foto (dibaca Google)', full: true }, c.about))),
+              field({ k: 'imageAlt', label: 'Keterangan foto (dibaca Google)', full: true }, c.about),
+              heroVideoField(c.about, 'video', 'about', 'Video bergerak (menggantikan foto saat diputar)'))),
           card({ title: 'Poin keunggulan', desc: 'Daftar bertanda centang di bawah paragraf.' }, textRows(c.about.points, 'poin', 'mis. Pemesanan cukup lewat WhatsApp')),
         ],
         facilities: () => [
@@ -907,7 +916,8 @@
                 { k: 'icon', label: 'Ikon', type: 'select', options: (state.meta.icons || []).map((i) => [i, ICON_LABELS[i] || i]) },
                 { k: 'title', label: 'Nama', placeholder: 'Kolam renang' },
                 { k: 'text', label: 'Keterangan', placeholder: 'Untuk berenang santai bersama keluarga' }] })),
-          card({ title: 'Catatan fasilitas' }, grid(field({ k: 'facilitiesNote', label: 'Teks catatan', type: 'textarea', rows: 2, full: true }, c))),
+          card({ title: 'Catatan fasilitas' }, grid(field({ k: 'facilitiesNote', label: 'Teks catatan', type: 'textarea', rows: 2, full: true }, c),
+            heroVideoField(c, 'facilitiesVideo', 'facilities', 'Video banner di atas daftar fasilitas'))),
         ],
         location: () => [
           tip('Titik peta diatur di menu <a href="#pengaturan">Kontak &amp; Pengaturan</a>. Jangan tulis waktu tempuh dalam menit karena jalur Puncak sering berubah.'),
@@ -926,7 +936,8 @@
           grid(
             field({ k: 'title', label: 'Judul', full: true }, c.cta),
             field({ k: 'text', label: 'Teks', full: true }, c.cta),
-            field({ k: 'image', label: 'Foto latar (akan digelapkan)', type: 'image' }, c.cta))),
+            field({ k: 'image', label: 'Foto latar (akan digelapkan)', type: 'image' }, c.cta),
+            heroVideoField(c.cta, 'video', 'cta', 'Video latar bergerak (juga tampil di halaman detail villa)'))),
       };
       return [tabs, ...[views[sub]()].flat()];
     },

@@ -470,8 +470,6 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 @media (max-width: 599px) { .wa-float { padding: 14px; } .wa-float span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
 
 /* ---------- Appear on scroll (only with JS) ---------- */
-.js .reveal { opacity: 0; transform: translateY(12px); transition: opacity var(--ease-enter), transform var(--ease-enter); }
-.js .reveal.in { opacity: 1; transform: none; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -654,3 +652,77 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .avail-hint.is-warn { background: #FBEAEA; color: #8C1D18; }
 .avail-hint .btn-sm, .avail-hint .btn { min-height: 36px; padding: 6px 14px; font-size: 14px; }
 @media (max-width: 420px) { .avail-head h2 { font-size: 21px; line-height: 26px; } .avail { padding: 16px 12px; } .avail-nav { top: 14px; right: 10px; } .avail-grid .d { height: 36px; font-size: 13px; } .avail-head { padding-right: 90px; } }
+
+/* =========================================================
+   Background videos + 3D scroll motion
+   main.js sets --hp on the hero (0 → 1 while it scrolls away) and --sp on [data-depth]
+   elements (-1 below the screen centre … 1 above). Without JS or with reduced motion,
+   everything stays flat and still.
+   ========================================================= */
+.bg-video {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none;
+  opacity: 0; transition: opacity 1.2s ease; background: transparent;
+}
+.bg-video.is-playing { opacity: 1; }
+
+/* Hero: content recedes and tips back in perspective, the scene zooms in slowly. */
+.has-depth .hero { perspective: 1000px; }
+.has-depth .hero-content {
+  transform: translate3d(0, calc(var(--hp, 0) * 110px), calc(var(--hp, 0) * -260px)) rotateX(calc(var(--hp, 0) * 18deg));
+  transform-origin: 50% 0; opacity: calc(1 - var(--hp, 0) * 1.25); will-change: transform, opacity;
+}
+.has-depth .hero-video, .has-depth .hero-img { scale: calc(1 + var(--hp, 0) * .16); translate: 0 calc(var(--hp, 0) * 60px); }
+
+/* About: the photo/video card tilts in 3D as it passes through the screen. */
+.about-video { z-index: 0; }
+.about-media .illus { z-index: 2; }
+.has-depth .tilt-3d {
+  transform: perspective(1100px) rotateX(calc(var(--sp, 0) * 7deg)) rotateY(calc(var(--sp, 0) * -9deg)) translateZ(0);
+  transform-origin: 50% 50%; will-change: transform; transition: transform .25s ease-out;
+}
+@media (min-width: 900px) {
+  .about-media.has-video { box-shadow: var(--highlight), 0 30px 60px -24px rgba(11, 40, 30, .45); }
+}
+
+/* Facilities: a wide video window; the clip drifts inside it (parallax). */
+.fac-media {
+  position: relative; overflow: hidden; margin: 0 0 24px; border-radius: var(--r-card); aspect-ratio: 5 / 2;
+  background: var(--primary) center / cover; border-bottom: 4px solid var(--sc-edge); box-shadow: var(--highlight), var(--shadow-card);
+}
+@media (max-width: 599px) { .fac-media { aspect-ratio: 16 / 10; } }
+.fac-media .bg-video { opacity: 1; }
+.fac-media .bg-video:not([poster]):not(.is-playing) { opacity: 0; }
+@media (min-width: 900px) { .fac-media { margin-bottom: 32px; } }
+
+/* Video window parallax: the clip is a bit larger than its frame and moves against the scroll. */
+.has-depth .parallax > .bg-video { scale: 1.16; translate: 0 calc(var(--sp, 0) * 6%); }
+.has-depth .fac-media.parallax {
+  transform: perspective(1400px) rotateX(calc(var(--sp, 0) * -6deg)) scale(calc(1 - var(--sp, 0) * var(--sp, 0) * .04));
+}
+
+/* CTA with a moving background: video under a deep green veil. */
+.cta-band--video { position: relative; isolation: isolate; overflow: hidden; }
+.cta-band--video .bg-video { z-index: -2; }
+.cta-band--video::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 70% 80% at 50% 50%, rgba(11, 40, 30, .78), rgba(11, 40, 30, .55));
+}
+.cta-band--video > .illus { top: 12px; bottom: auto; }
+.cta-band--video h2, .cta-band--video .cta-inner p { text-shadow: 0 2px 16px rgba(6, 24, 17, .55); }
+.has-depth .cta-band.parallax .cta-inner { transform: perspective(1000px) translate3d(0, calc(var(--sp, 0) * -24px), 0) rotateX(calc(var(--sp, 0) * -5deg)); }
+
+/* Appear on scroll in 3D: rise from below, tipped back, then settle flat. Rows stagger (--d). */
+.js .reveal {
+  opacity: 0; transform: perspective(1100px) translate3d(0, 42px, -80px) rotateX(14deg); transform-origin: 50% 100%;
+  transition: opacity .7s cubic-bezier(.2, .7, .2, 1) var(--d, 0ms), transform .9s cubic-bezier(.2, .7, .2, 1) var(--d, 0ms);
+}
+.js .reveal.in { opacity: 1; transform: none; }
+.js .tilt-3d.reveal.in { transform: perspective(1100px) rotateX(0) rotateY(0); }
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-video { display: none; }
+  .has-depth .hero-content, .has-depth .tilt-3d, .has-depth .fac-media.parallax, .has-depth .cta-band.parallax .cta-inner { transform: none; opacity: 1; }
+  .has-depth .hero-video, .has-depth .hero-img, .has-depth .parallax > .bg-video { scale: none; translate: none; }
+  .js .reveal { opacity: 1; transform: none; }
+  .fac-media:not([style]) { display: none; }
+}
