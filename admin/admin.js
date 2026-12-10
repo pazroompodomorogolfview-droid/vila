@@ -673,6 +673,46 @@
     return wrap;
   }
 
+  /** Moving hero background: default stock clip, own upload, a video link, or off. */
+  const HERO_VIDEO_DEFAULT = '/assets/video/puncak-kabut.mp4';
+  function heroVideoField(hero) {
+    const wrap = h('div.fld.full');
+    const draw = () => {
+      const v = hero.video ?? HERO_VIDEO_DEFAULT;
+      const kind = !v ? 'Mati (hanya foto)' : v === HERO_VIDEO_DEFAULT ? 'Video contoh: kabut pegunungan (ilustrasi)' : 'Video Anda';
+      const preview = v ? h('video.hero-vid-prev', { src: v, muted: true, loop: true, autoplay: true, playsInline: true }) : h('div.hero-vid-prev.off', 'Video mati — website menampilkan foto latar');
+      const set = (val, msg) => { hero.video = val; markDirty(); draw(); toast(msg); };
+      const upBtn = h('button.btn.sm.gold', { type: 'button' }, svg(IC.upload), 'Unggah video sendiri');
+      upBtn.addEventListener('click', () => {
+        const input = h('input', { type: 'file', accept: 'video/mp4,video/webm,video/quicktime' });
+        input.addEventListener('change', async () => {
+          const f = input.files[0];
+          if (!f) return;
+          upBtn.disabled = true; upBtn.replaceChildren('Menyiapkan…');
+          try { set(await uploadVideo(f, (p) => upBtn.replaceChildren(`Mengunggah ${p}%…`)), 'Video diunggah. Klik Simpan agar tampil di website.'); }
+          catch (err) { toast(err.message, true); draw(); }
+        });
+        input.click();
+      });
+      const urlIn = h('input.input', { placeholder: 'https://… (link langsung ke file .mp4)', 'aria-label': 'Link video latar' });
+      wrap.replaceChildren(
+        h('span', 'Video latar bergerak'),
+        h('div.hero-vid', preview, h('div.ctl',
+          h('b', kind),
+          h('div.row', upBtn,
+            v !== HERO_VIDEO_DEFAULT && h('button.btn.sm', { type: 'button', onclick: () => set(HERO_VIDEO_DEFAULT, 'Kembali ke video contoh. Klik Simpan.') }, 'Pakai video contoh'),
+            v && h('button.btn.sm', { type: 'button', onclick: () => set('', 'Video dimatikan. Klik Simpan.') }, 'Matikan video')),
+          h('div.url', urlIn, h('button.btn.sm', { type: 'button', onclick: () => {
+            const u = urlIn.value.trim();
+            if (!/^https:\/\/.+\.(mp4|webm)(\?.*)?$/i.test(u)) return toast('Tempel link langsung ke file .mp4 atau .webm (bukan link YouTube).', true);
+            set(u, 'Video diganti. Klik Simpan.');
+          } }, 'Pakai link')),
+          h('small.help', 'Video berputar tanpa suara. Disarankan 10–30 detik, 720p, maks ±10 MB agar website tetap cepat. Pengunjung yang memilih "kurangi animasi" atau mode hemat data melihat foto saja.'))));
+    };
+    draw();
+    return wrap;
+  }
+
   function openVillaEditor(index) {
     const isNew = index == null;
     const villa = isNew
@@ -846,7 +886,8 @@
             field({ k: 'eyebrow', label: 'Teks kecil di atas judul', full: true, placeholder: 'mis. Sewa villa · Cisarua · Tugu Selatan' }, c.hero),
             field({ k: 'title', label: 'Judul', full: true, ideal: 70 }, c.hero),
             field({ k: 'lead', label: 'Kalimat pembuka', type: 'textarea', rows: 3, full: true, ideal: 220 }, c.hero),
-            field({ k: 'image', label: 'Foto latar', type: 'image', help: 'Foto lanskap terbaik (minimal 2000px lebar). Bagian kiri foto tertutup teks.' }, c.hero),
+            heroVideoField(c.hero),
+            field({ k: 'image', label: 'Foto latar', type: 'image', help: 'Tampil sesaat sebelum video berputar, dan sebagai pengganti video di HP hemat data. Foto lanskap terbaik (minimal 2000px lebar).' }, c.hero),
             field({ k: 'imageAlt', label: 'Keterangan foto (dibaca Google)', full: true }, c.hero))),
         about: () => [
           card({ title: 'Tentang kami', desc: 'Perkenalan singkat sewavillapuncak_paz.', acts: viewLink('tentang') },

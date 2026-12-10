@@ -97,6 +97,31 @@ const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'sewavillapunca
     empty.hidden = n > 0;
   }));
 
+  /* ---------- Hero: moving background video ---------- */
+  // Loaded only after the page is ready (keeps the first paint fast), skipped for
+  // reduced motion and data-saver / very slow connections — the photo stays then.
+  const heroVideo = $('.hero-video');
+  const conn = navigator.connection || {};
+  if (heroVideo && !reducedMotion && !conn.saveData && !/(^|-)2g$/.test(conn.effectiveType || '')) {
+    let visible = true;
+    const start = () => {
+      heroVideo.src = heroVideo.dataset.src;
+      heroVideo.preload = 'auto';
+      if (visible) heroVideo.play().catch(() => { /* autoplay blocked: the photo stays */ });
+    };
+    heroVideo.addEventListener('playing', () => heroVideo.classList.add('is-playing'), { once: true });
+    if (document.readyState === 'complete') setTimeout(start, 300);
+    else window.addEventListener('load', () => setTimeout(start, 300), { once: true });
+    // Pause while scrolled away to save battery and data.
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        if (!heroVideo.src) return;
+        if (visible) heroVideo.play().catch(() => {}); else heroVideo.pause();
+      }).observe(heroVideo.parentElement);
+    }
+  }
+
   /* ---------- Booking form ---------- */
   const form = $('#book-form');
   if (!form) return;

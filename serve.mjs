@@ -25,6 +25,7 @@ const types = {
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif',
   '.ico': 'image/x-icon', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
 };
 const PUBLIC = ['assets', 'admin', 'uploads', 'favicon.svg', 'site.webmanifest', '404.html'];
 const REWRITES = { '/': '/api/page', '/robots.txt': '/api/seo?f=robots', '/sitemap.xml': '/api/seo?f=sitemap', '/admin': '/admin/index.html', '/admin/': '/admin/index.html' };
@@ -62,8 +63,18 @@ createServer(async (req, res) => {
       const file = normalize(join(root, path));
       const top = file.slice(root.length + 1).split(sep)[0];
       if (file.startsWith(root + sep) && PUBLIC.includes(top) && (await stat(file).catch(() => null))?.isFile()) {
-        res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-        res.end(await readFile(file));
+        const type = types[extname(file).toLowerCase()] || 'application/octet-stream';
+        const data = await readFile(file);
+        const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+        if (range && type.startsWith('video/')) { // videos need byte ranges to stream and loop
+          const startByte = range[1] ? Number(range[1]) : data.length - Number(range[2]);
+          const endByte = range[1] && range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+          res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${startByte}-${endByte}/${data.length}`, 'Accept-Ranges': 'bytes', 'Content-Length': endByte - startByte + 1 });
+          res.end(data.subarray(startByte, endByte + 1));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache', ...(type.startsWith('video/') && { 'Accept-Ranges': 'bytes' }) });
+        res.end(data);
         return;
       }
     }

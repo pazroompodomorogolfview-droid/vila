@@ -444,3 +444,13 @@ a.stat:hover { transform: translateY(-2px); box-shadow: 0 10px 26px -12px rgba(1
 /* bookings: villa picker + source tag */
 .bk-info select.bk-villa { margin-top: .2rem; padding: .35rem .5rem; font-size: .88rem; font-weight: 600; max-width: 100%; }
 .who .src { margin-left: .4rem; font-size: .72rem; padding: 1px 8px; border-radius: 99px; background: #efe7d6; color: #6b5a3a; }
+
+/* hero video setting */
+.hero-vid { display: grid; grid-template-columns: 220px 1fr; gap: 1rem; align-items: start; }
+.hero-vid-prev { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; background: #0B281E; object-fit: cover; }
+.hero-vid-prev.off { display: grid; place-items: center; padding: .6rem; text-align: center; color: #cfd8d3; font-size: .8rem; }
+.hero-vid .ctl { display: grid; gap: .5rem; }
+.hero-vid .row { display: flex; flex-wrap: wrap; gap: .4rem; }
+.hero-vid .url { display: flex; gap: .4rem; }
+.hero-vid .url .input { flex: 1; min-width: 0; }
+@media (max-width: 560px) { .hero-vid { grid-template-columns: 1fr; } }
