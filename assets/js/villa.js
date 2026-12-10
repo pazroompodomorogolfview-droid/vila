@@ -24,7 +24,7 @@
       const p = photos[index];
       lbImg.src = p.src;
       lbImg.alt = p.alt;
-      lbCap.textContent = `${index + 1} / ${photos.length}${p.illus ? ' · Foto ilustrasi' : ''}`;
+      lbCap.textContent = `${index + 1} / ${photos.length}`;
       // preload the next photo for a smooth swipe
       if (!single) { const n = new Image(); n.src = photos[(index + 1) % photos.length].src; }
     };
