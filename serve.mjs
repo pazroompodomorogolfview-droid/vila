@@ -50,7 +50,8 @@ async function callApi(name, req, res, url) {
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${port}`);
-    const target = REWRITES[url.pathname];
+    const villaMatch = /^\/villa\/([a-z0-9-]+)\/?$/.exec(url.pathname);
+    const target = REWRITES[url.pathname] || (villaMatch && `/api/villa?id=${villaMatch[1]}`);
     const effective = target ? new URL(target, url) : url;
     if (target) for (const [k, v] of url.searchParams) effective.searchParams.set(k, v);
 

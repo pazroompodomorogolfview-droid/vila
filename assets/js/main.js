@@ -99,6 +99,7 @@ const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'sewavillapunca
 
   /* ---------- Booking form ---------- */
   const form = $('#book-form');
+  if (!form) return;
   const el = form.elements;
   const nightsBox = $('#nights');
   const villaById = (id) => CONFIG.villas.find((v) => v.id === id);

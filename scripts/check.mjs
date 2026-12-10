@@ -8,7 +8,7 @@ const files = ['serve.mjs', ...['api', 'lib', 'assets/js', 'admin', 'scripts'].f
   readdirSync(d).filter((f) => /\.m?js$/.test(f)).map((f) => join(d, f)))];
 for (const f of files) execFileSync(process.execPath, ['--check', f], { stdio: 'inherit' });
 
-const { renderPage } = await import('../lib/page.js');
+const { renderPage, renderVillaPage, videoKind } = await import('../lib/page.js');
 const { withDefaults, DEFAULT_CONTENT } = await import('../lib/defaults.js');
 const { sanitizeContent } = await import('../lib/validate.js');
 const content = withDefaults(null);
@@ -36,4 +36,14 @@ for (const tag of ['og:title', 'og:description', 'twitter:title', 'twitter:descr
 if (!html.includes('<title>sewavillapuncak_paz · Sewa Villa di Puncak Bogor</title>')) fail('Wrong <title>');
 if (!/<a class="skip-link"/.test(html)) fail('Missing skip link');
 for (const m of html.matchAll(/<(input|select|textarea)\b[^>]*\bid="([^"]+)"/g)) if (!html.includes(`for="${m[2]}"`)) fail(`Input #${m[2]} has no <label>`);
-console.log(`OK — ${files.length} files, page ${Math.round(html.length / 1024)} KB, ${count(/class="villa-card/g)} villa`);
+// Villa detail pages
+for (const v of content.villas) if (!html.includes(`href="/villa/${v.id}"`)) fail(`Home has no link to /villa/${v.id}`);
+const vTest = { ...content.villas[0], gallery: [{ src: 'https://example.com/a.jpg', alt: 'Kolam' }], videos: [{ url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Tur' }, { url: 'https://x.public.blob.vercel-storage.com/videos/a.mp4', title: '' }, { url: 'https://www.instagram.com/reel/abc/', title: '' }], details: 'Paragraf satu.\n\nParagraf dua.' };
+const vp = renderVillaPage(content, vTest, { origin: 'https://example.com' });
+for (const need of ['<h1>Villa Nadira</h1>', 'data-yt="dQw4w9WgXcQ"', '<video controls', 'Tonton di Instagram', 'BreadcrumbList', 'rel="canonical" href="https://example.com/villa/nadira"', 'id="lightbox"', 'id="villa-photos"', 'Lihat semua foto (2)', 'name="villa" value="nadira"']) if (!vp.includes(need)) fail(`Villa page missing ${need}`);
+for (const m of vp.matchAll(/<(input|select|textarea)\b[^>]*\bid="([^"]+)"/g)) if (!vp.includes(`for="${m[2]}"`)) fail(`Villa page input #${m[2]} has no <label>`);
+if (/\d+\s*(menit|mnt)\b/i.test(vp)) fail('Villa page: minutes not allowed');
+const vEmpty = renderVillaPage(content, content.villas[1], { origin: 'https://example.com' });
+if (!vEmpty.includes('gal-empty') || vEmpty.includes('id="vp-video"')) fail('Villa without media should show the empty gallery state and no video section');
+if (videoKind('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3').id !== 'dQw4w9WgXcQ' || videoKind('https://youtube.com/shorts/dQw4w9WgXcQ').type !== 'youtube') fail('YouTube detection');
+console.log(`OK — ${files.length} files, page ${Math.round(html.length / 1024)} KB, ${count(/class="villa-card/g)} villa, villa page ${Math.round(vp.length / 1024)} KB`);

@@ -473,11 +473,128 @@
 
   /* =================== villa editor (drawer) =================== */
   const isIllustration = (src) => /images\.unsplash\.com/.test(src || '');
+  /** Extra photos for the villa page: upload many at once, caption, reorder, delete. */
+  function galleryEditor(villa) {
+    const wrap = h('div.fld.full');
+    const draw = () => {
+      const g = villa.gallery;
+      const addBtn = h('button.btn.sm.gold', { type: 'button', disabled: g.length >= 40 }, svg(IC.upload), 'Unggah foto (bisa pilih banyak)');
+      addBtn.addEventListener('click', () => pickFiles(true, async (files) => {
+        files = files.slice(0, 40 - g.length);
+        if (!files.length) return;
+        addBtn.disabled = true;
+        let done = 0;
+        for (const f of files) {
+          addBtn.replaceChildren(`Mengunggah ${done + 1} dari ${files.length}…`);
+          try { g.push({ src: await upload(f), alt: '' }); done++; markDirty(); }
+          catch (err) { toast(err.message, true); }
+        }
+        if (done) toast(`${done} foto ditambahkan. Jangan lupa klik Simpan.`);
+        draw();
+      }));
+      const linkBtn = h('button.link', { type: 'button', onclick: () => {
+        const v = (prompt('Tempel link gambar (https://…)') || '').trim();
+        if (!v) return;
+        if (!/^https?:\/\//.test(v)) return toast('Link harus diawali https://', true);
+        g.push({ src: v, alt: '' }); markDirty(); draw();
+      } }, 'atau tambah dari link gambar');
+      wrap.replaceChildren(
+        h('span', `Galeri foto (${g.length}/40)`),
+        g.length
+          ? h('div.gal-admin', g.map((p, i) => h('div.gal-cell',
+            h('div.gal-ph', { style: `background-image:url("${thumbUrl(p.src)}")` }, h('span.pos', `#${i + 2}`)),
+            h('input.input', { value: p.alt, placeholder: 'Keterangan, mis. Kolam renang', maxLength: 160, 'aria-label': `Keterangan foto ${i + 2}`,
+              oninput: (e) => { p.alt = e.target.value; markDirty(); } }),
+            h('div.gal-acts',
+              h('button.icon-btn', { type: 'button', title: 'Geser ke kiri', disabled: i === 0, onclick: () => { move(g, i, -1); draw(); } }, svg(IC.left)),
+              h('button.icon-btn', { type: 'button', title: 'Geser ke kanan', disabled: i === g.length - 1, onclick: () => { move(g, i, 1); draw(); } }, svg(IC.right)),
+              h('button.icon-btn', { type: 'button', title: 'Jadikan foto utama', onclick: () => {
+                const old = villa.image; villa.image = p.src; g.splice(i, 1);
+                if (old) g.unshift({ src: old, alt: '' });
+                markDirty(); toast('Foto utama diganti. Buka ulang editor untuk melihat sampulnya.'); draw();
+              } }, '★'),
+              h('button.icon-btn.danger', { type: 'button', title: 'Hapus foto', onclick: () => { g.splice(i, 1); markDirty(); draw(); } }, svg(IC.trash))))))
+          : h('div.empty.small', svg(IC.img), 'Belum ada foto tambahan. Foto kamar, kolam, ruang tamu, dan view membantu tamu memutuskan.'),
+        h('div.row', addBtn), linkBtn,
+        h('small', 'Foto tampil di halaman villa dan bisa diperbesar. Urutan di sini = urutan di website. Foto utama selalu tampil pertama.'));
+    };
+    draw();
+    return wrap;
+  }
+
+  /** Videos: YouTube / Instagram / TikTok link, or a video file uploaded straight to Vercel Blob. */
+  let blobClient;
+  async function uploadVideo(file, onProgress) {
+    if (!/^video\/(mp4|webm|quicktime)$/.test(file.type)) throw new Error(`${file.name}: format video harus MP4, WebM, atau MOV.`);
+    if (file.size > 300 * 1024 * 1024) throw new Error('Video terlalu besar (maks 300 MB). Unggah ke YouTube lalu tempel link-nya.');
+    blobClient ||= await import('https://esm.sh/@vercel/blob@2.9.0/client').catch(() => { throw new Error('Gagal memuat pengunggah video. Periksa koneksi.'); });
+    const name = `videos/${file.name.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-+/, '') || 'video.mp4'}`;
+    try {
+      const blob = await blobClient.upload(name, file, {
+        access: 'public', handleUploadUrl: '/api/upload-video', headers: { 'x-pz-admin': '1' }, contentType: file.type, multipart: file.size > 20e6,
+        onUploadProgress: ({ percentage }) => onProgress?.(Math.round(percentage)),
+      });
+      return blob.url;
+    } catch (err) {
+      const m = /"error":"([^"]+)"/.exec(err.message || '');
+      throw new Error(m ? m[1] : (err.message || 'Gagal mengunggah video.'));
+    }
+  }
+  function videosEditor(villa) {
+    const wrap = h('div.fld.full');
+    const kind = (u) => (/youtu\.?be/.test(u) ? 'YouTube' : /\.(mp4|webm|mov|m4v)(\?|$)|blob\.vercel-storage\.com\/videos\//i.test(u) ? 'File video' : /instagram/.test(u) ? 'Instagram' : /tiktok/.test(u) ? 'TikTok' : 'Link');
+    const draw = () => {
+      const vs = villa.videos;
+      const urlIn = h('input.input', { placeholder: 'Tempel link YouTube / Instagram / TikTok', 'aria-label': 'Link video' });
+      const addLink = () => {
+        const v = urlIn.value.trim();
+        if (!v) return;
+        if (!/^https?:\/\//.test(v)) return toast('Link harus diawali https://', true);
+        vs.push({ url: v, title: '' }); markDirty(); draw();
+      };
+      urlIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(); } });
+      const upBtn = h('button.btn.sm.gold', { type: 'button', disabled: vs.length >= 12 }, svg(IC.upload), 'Unggah file video');
+      upBtn.addEventListener('click', () => {
+        const input = h('input', { type: 'file', accept: 'video/mp4,video/webm,video/quicktime' });
+        input.addEventListener('change', async () => {
+          const f = input.files[0];
+          if (!f) return;
+          upBtn.disabled = true; upBtn.replaceChildren('Menyiapkan…');
+          try {
+            const url = await uploadVideo(f, (p) => upBtn.replaceChildren(`Mengunggah ${p}%…`));
+            vs.push({ url, title: f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 120) }); markDirty();
+            toast('Video diunggah. Jangan lupa klik Simpan.');
+          } catch (err) { toast(err.message, true); }
+          draw();
+        });
+        input.click();
+      });
+      wrap.replaceChildren(
+        h('span', `Video (${vs.length}/12)`),
+        vs.length
+          ? h('div.vid-admin', vs.map((x, i) => h('div.vid-row',
+            h('span.vid-kind', kind(x.url)),
+            h('div.vid-fields',
+              h('input.input', { value: x.title, placeholder: 'Judul video, mis. Tur villa', maxLength: 120, 'aria-label': `Judul video ${i + 1}`, oninput: (e) => { x.title = e.target.value; markDirty(); } }),
+              h('a.small', { href: x.url, target: '_blank', rel: 'noopener' }, x.url.length > 60 ? x.url.slice(0, 57) + '…' : x.url)),
+            h('div.gal-acts',
+              h('button.icon-btn', { type: 'button', title: 'Naik', disabled: i === 0, onclick: () => { move(vs, i, -1); draw(); } }, svg(IC.up)),
+              h('button.icon-btn', { type: 'button', title: 'Turun', disabled: i === vs.length - 1, onclick: () => { move(vs, i, 1); draw(); } }, svg(IC.down)),
+              h('button.icon-btn.danger', { type: 'button', title: 'Hapus video', onclick: () => { vs.splice(i, 1); markDirty(); draw(); } }, svg(IC.trash))))))
+          : h('div.empty.small', svg(IC.img), 'Belum ada video. Video tur villa sangat membantu calon tamu.'),
+        h('div.url', urlIn, h('button.btn.sm', { type: 'button', disabled: vs.length >= 12, onclick: addLink }, 'Tambah link')),
+        h('div.row', upBtn),
+        h('small', 'YouTube diputar langsung di halaman villa. File video maks 300 MB (MP4/WebM/MOV). Instagram & TikTok tampil sebagai tombol "Tonton".'));
+    };
+    draw();
+    return wrap;
+  }
+
   function openVillaEditor(index) {
     const isNew = index == null;
     const villa = isNew
-      ? { id: '', name: '', area: 'Puncak, Bogor', bedrooms: null, bathrooms: null, capacity: null, features: [], description: '', image: '' }
-      : structuredClone(state.content.villas[index]);
+      ? { id: '', name: '', area: 'Puncak, Bogor', bedrooms: null, bathrooms: null, capacity: null, features: [], description: '', image: '', gallery: [], videos: [], details: '', mapsUrl: '' }
+      : { gallery: [], videos: [], details: '', mapsUrl: '', ...structuredClone(state.content.villas[index]) };
     const features = state.meta.features || {};
     const featureBoxes = h('div.fld.full', h('span', 'Fasilitas villa (tampil sebagai lencana)'),
       h('div.checks', Object.entries(features).map(([k, text]) => h('label.check-pill',
@@ -494,9 +611,14 @@
       field({ k: 'bathrooms', label: 'Kamar mandi', type: 'optnum' }, villa),
       field({ k: 'capacity', label: 'Maksimal tamu', type: 'optnum', help: 'Dipakai untuk filter "20+ orang" dan "30+ orang".' }, villa),
       featureBoxes,
-      field({ k: 'description', label: 'Keterangan singkat (opsional)', type: 'textarea', rows: 2, full: true, ideal: 140, help: 'Satu kalimat, mis. "Kolam renang pribadi dan aula."' }, villa),
+      field({ k: 'description', label: 'Keterangan singkat (opsional)', type: 'textarea', rows: 2, full: true, ideal: 140, help: 'Satu kalimat, tampil di kartu villa. Mis. "Kolam renang pribadi dan aula."' }, villa),
+      field({ k: 'details', label: 'Detail lengkap (halaman villa)', type: 'textarea', rows: 6, full: true, max: 4000, placeholder: 'Ceritakan villa: tata ruang, kamar, dapur, area luar, aturan rumah. Pisahkan paragraf dengan baris kosong.', help: 'Tampil di bagian "Tentang villa ini" pada halaman detail.' }, villa),
+      field({ k: 'mapsUrl', label: 'Link Google Maps (opsional)', placeholder: 'https://maps.app.goo.gl/…', full: true, help: 'Buka lokasi villa di Google Maps → Bagikan → Salin link.' }, villa),
       label('Foto villa'),
-      field({ k: 'image', label: 'Foto utama', type: 'image', help: 'Foto yang Anda unggah tampil tanpa label. Foto contoh diberi label "Foto ilustrasi" di website.' }, villa),
+      field({ k: 'image', label: 'Foto utama', type: 'image', help: 'Foto sampul di kartu villa. Foto contoh diberi label "Foto ilustrasi" di website.' }, villa),
+      galleryEditor(villa),
+      label('Video villa'),
+      videosEditor(villa),
     );
     openDrawer(isNew ? 'Tambah villa' : `Edit: ${villa.name}`, body, async () => {
       if (!villa.name.trim()) { toast('Nama villa wajib diisi.', true); return false; }
@@ -604,7 +726,9 @@
               h('div.bd',
                 h('div', h('h3', v.name), h('p.meta', v.area || '-'),
                   h('p.meta', facts.length ? facts.join(' · ') : 'Detail kamar & kapasitas belum diisi'),
-                  v.features.length > 0 && h('p.meta', v.features.map((k) => featureNames[k] || k).join(', ')))),
+                  v.features.length > 0 && h('p.meta', v.features.map((k) => featureNames[k] || k).join(', ')),
+                  h('p.meta', `${1 + (v.gallery?.length || 0)} foto · ${v.videos?.length || 0} video`),
+                  v.id && h('a.view-link', { href: `/villa/${v.id}`, target: '_blank', rel: 'noopener' }, 'Lihat halaman villa ↗'))),
               h('div.ft',
                 h('button.btn.sm.primary', { onclick: () => openVillaEditor(i) }, svg(IC.edit), 'Edit'),
                 h('button.icon-btn', { title: 'Geser ke kiri', disabled: i === 0, onclick: () => { move(villas, i, -1); render(); } }, svg(IC.left)),
