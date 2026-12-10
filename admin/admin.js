@@ -679,7 +679,21 @@
     about: ['/assets/video/bukit-hijau.mp4', 'perbukitan hijau & langit biru'],
     facilities: ['/assets/video/kolam-palem.mp4', 'kolam renang & pohon palem'],
     cta: ['/assets/video/teh-awan.mp4', 'awan di atas kebun teh'],
+    villas: ['/assets/video/pagi-berkabut.mp4', 'kabut pagi di perbukitan'],
+    location: ['/assets/video/hutan-langit.mp4', 'hutan hijau & langit biru'],
+    how: ['/assets/video/kebun-teh.mp4', 'kebun teh dari udara'],
+    booking: ['/assets/video/kolam-daun.mp4', 'kolam renang & daun palem'],
+    faq: ['/assets/video/sawah-gunung.mp4', 'sawah & pegunungan'],
+    villaPage: ['/assets/video/rumah-bukit.mp4', 'rumah di lereng bukit hijau'],
   };
+  const SECTION_VIDEO_FIELDS = [
+    ['villas', 'Daftar villa (judul bagian)'],
+    ['location', 'Area & wisata (judul bagian)'],
+    ['how', 'Cara pesan (judul bagian)'],
+    ['booking', 'Pesan villa (di samping formulir)'],
+    ['faq', 'Tanya jawab (judul bagian)'],
+    ['villaPage', 'Halaman detail villa (judul atas)'],
+  ];
   function heroVideoField(obj, key = 'video', which = 'hero', title = 'Video latar bergerak') {
     const [DEF, defName] = STOCK_VIDEOS[which];
     const hero = { get video() { return obj[key]; }, set video(v) { obj[key] = v; } };
@@ -882,7 +896,7 @@
       const c = state.content;
       const SUB = [
         ['hero', 'Bagian atas'], ['about', 'Tentang kami'], ['facilities', 'Fasilitas'],
-        ['location', 'Area & wisata'], ['policy', 'Pembayaran & pembatalan'], ['faq', 'Tanya jawab'], ['cta', 'Penutup'],
+        ['location', 'Area & wisata'], ['policy', 'Pembayaran & pembatalan'], ['faq', 'Tanya jawab'], ['cta', 'Penutup'], ['videos', 'Video bagian'],
       ];
       const sub = SUB.some(([k]) => k === state.kontenTab) ? state.kontenTab : 'hero';
       const tabs = h('div.subtabs', { role: 'tablist' }, SUB.map(([k, t]) => h(`button${k === sub ? '.on' : ''}`, { role: 'tab', 'aria-selected': String(k === sub), onclick: () => { state.kontenTab = k; render(); } }, t)));
@@ -938,6 +952,8 @@
             field({ k: 'text', label: 'Teks', full: true }, c.cta),
             field({ k: 'image', label: 'Foto latar (akan digelapkan)', type: 'image' }, c.cta),
             heroVideoField(c.cta, 'video', 'cta', 'Video latar bergerak (juga tampil di halaman detail villa)'))),
+        videos: () => card({ title: 'Video di bagian lain', desc: 'Judul tiap bagian tampil di atas video bergerak. Matikan untuk memakai judul biasa. Halaman detail villa memakai video villa itu sendiri (file mp4 di Edit villa) bila ada.' },
+          grid(...SECTION_VIDEO_FIELDS.map(([k, t]) => heroVideoField(c.sectionVideos, k, k, t)))),
       };
       return [tabs, ...[views[sub]()].flat()];
     },
