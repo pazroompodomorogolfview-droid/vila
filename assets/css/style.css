@@ -175,6 +175,21 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
               linear-gradient(0deg, rgba(11, 40, 30, .7), transparent 40%);
 }
 .hero-content { position: relative; display: flex; flex-direction: column; align-items: center; }
+/* Bright daytime clip (villa, blue sky): richer colours, a lighter veil at the top so the sky
+   stays blue, darker towards the text and bottom; text gets a soft shadow for contrast. */
+.hero--bright .hero-img, .hero--bright .hero-video { filter: saturate(1.4) contrast(1.05) brightness(1.1); }
+.hero--bright::after {
+  background:
+    linear-gradient(180deg, rgba(11, 40, 30, 0) 0%, rgba(11, 40, 30, .16) 30%, rgba(11, 40, 30, .38) 62%, rgba(11, 40, 30, .66) 100%),
+    radial-gradient(ellipse 58% 46% at 50% 54%, rgba(11, 40, 30, .5) 0%, rgba(11, 40, 30, 0) 100%);
+}
+/* Sky tint: the clip's sky is over-exposed; multiply a sky blue over the top part only. */
+.hero--bright::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; mix-blend-mode: multiply;
+  background: linear-gradient(180deg, rgb(78, 152, 232) 0%, rgb(120, 178, 238) 18%, rgba(170, 205, 242, .6) 32%, rgba(255, 255, 255, 0) 48%);
+}
+.hero--bright h1, .hero--bright .hero-lead { text-shadow: 0 2px 18px rgba(6, 24, 17, .55), 0 1px 3px rgba(6, 24, 17, .6); }
+.hero--bright .hero-eyebrow { text-shadow: 0 1px 8px rgba(6, 24, 17, .8); }
 
 /* Small line above the title: area names separated by gold dots, with a soft gold shine passing over */
 .hero-eyebrow {

@@ -674,12 +674,12 @@
   }
 
   /** Moving hero background: default stock clip, own upload, a video link, or off. */
-  const HERO_VIDEO_DEFAULT = '/assets/video/puncak-kabut.mp4';
+  const HERO_VIDEO_DEFAULT = '/assets/video/villa-kolam.mp4';
   function heroVideoField(hero) {
     const wrap = h('div.fld.full');
     const draw = () => {
       const v = hero.video ?? HERO_VIDEO_DEFAULT;
-      const kind = !v ? 'Mati (hanya foto)' : v === HERO_VIDEO_DEFAULT ? 'Video contoh: kabut pegunungan (ilustrasi)' : 'Video Anda';
+      const kind = !v ? 'Mati (hanya foto)' : v === HERO_VIDEO_DEFAULT ? 'Video contoh: villa dengan kolam & taman (ilustrasi)' : 'Video Anda';
       const preview = v ? h('video.hero-vid-prev', { src: v, muted: true, loop: true, autoplay: true, playsInline: true }) : h('div.hero-vid-prev.off', 'Video mati — website menampilkan foto latar');
       const set = (val, msg) => { hero.video = val; markDirty(); draw(); toast(msg); };
       const upBtn = h('button.btn.sm.gold', { type: 'button' }, svg(IC.upload), 'Unggah video sendiri');
@@ -887,7 +887,7 @@
             field({ k: 'title', label: 'Judul', full: true, ideal: 70 }, c.hero),
             field({ k: 'lead', label: 'Kalimat pembuka', type: 'textarea', rows: 3, full: true, ideal: 220 }, c.hero),
             heroVideoField(c.hero),
-            field({ k: 'image', label: 'Foto latar', type: 'image', help: 'Tampil sesaat sebelum video berputar, dan sebagai pengganti video di HP hemat data. Foto lanskap terbaik (minimal 2000px lebar).' }, c.hero),
+            field({ k: 'image', label: 'Foto latar', type: 'image', help: 'Dipakai untuk gambar saat dibagikan (WhatsApp/Facebook), dan sebagai latar bila video dimatikan atau memakai video Anda sendiri. Saat video contoh aktif, layar pertama memakai cuplikan video.' }, c.hero),
             field({ k: 'imageAlt', label: 'Keterangan foto (dibaca Google)', full: true }, c.hero))),
         about: () => [
           card({ title: 'Tentang kami', desc: 'Perkenalan singkat sewavillapuncak_paz.', acts: viewLink('tentang') },
