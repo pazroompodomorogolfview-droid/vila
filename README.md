@@ -1,4 +1,4 @@
-# Villa Puncak — Sewa Villa di Puncak Bogor (Website + Admin Panel)
+# villapuncak_paz — Sewa Villa di Puncak Bogor (Website + Admin Panel)
 
 Website satu halaman untuk sewa villa rombongan & keluarga di kawasan Puncak (Cisarua, Tugu Selatan, Megamendung), dengan **admin panel** untuk mengelola daftar villa, teks, dan reservasi. Pemesanan lewat WhatsApp, tanpa pembayaran online dan tanpa harga di website. Dibuat untuk **Vercel**: HTML/CSS/JS murni di sisi depan dan Vercel Functions di sisi server, tanpa framework.
 

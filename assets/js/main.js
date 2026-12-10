@@ -1,9 +1,9 @@
 /* =========================================================
-   Villa Puncak — main script (vanilla JS, no dependencies)
+   villapuncak_paz — main script (vanilla JS, no dependencies)
    ========================================================= */
 
 /* Settings come from the server (admin panel) via window.PZ_CONFIG. */
-const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'Villa Puncak', villas: [] }, window.PZ_CONFIG);
+const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'villapuncak_paz', villas: [] }, window.PZ_CONFIG);
 
 (() => {
   'use strict';

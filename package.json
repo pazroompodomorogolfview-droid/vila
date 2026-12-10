@@ -2,7 +2,7 @@
   "name": "sewavillapuncak-paz",
   "version": "1.0.0",
   "private": true,
-  "description": "Website & admin panel Villa Puncak — sewa villa di Puncak Bogor (Vercel).",
+  "description": "Website & admin panel villapuncak_paz — sewa villa di Puncak Bogor (Vercel).",
   "type": "module",
   "scripts": {
     "dev": "node serve.mjs",
