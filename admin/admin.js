@@ -408,7 +408,7 @@
   /* =================== bookings helpers =================== */
   const STATUS_INFO = {
     baru: 'Minta survey atau bertanya dari website, belum bayar. Tanggal BELUM dicoret di kalender.',
-    'dp-masuk': 'Tamu sudah bayar DP via QRIS dan mengunggah bukti. Tanggal SUDAH dikunci. Cek bukti transfer, lalu konfirmasi (atau batalkan bila tidak valid).',
+    'dp-masuk': 'Tamu sudah bayar DP via QRIS dan mengunggah bukti. Tanggal dikunci selama 24 jam. Cek bukti transfer, lalu konfirmasi (atau batalkan bila tidak valid). Bila tidak dikonfirmasi dalam 24 jam, tanggal terbuka lagi.',
     dikonfirmasi: 'Villa tersedia dan tamu sudah setuju. Tanggal dicoret di kalender website.',
     lunas: 'Tamu sudah membayar (DP/pelunasan). Tanggal tetap dicoret.',
     selesai: 'Tamu sudah check-out.',
@@ -442,6 +442,16 @@
     const msg = `Halo ${b.name}, terima kasih sudah menghubungi ${state.content.settings.siteName}.\n\nVilla: ${villaOf(b)}\nCheck-in: ${fmtDate(b.checkin)}\nCheck-out: ${fmtDate(b.checkout)} (${b.nights} malam)\nTamu: ${b.guests} orang\n\n`;
     return `https://wa.me/${waNumber(b.phone)}?text=${encodeURIComponent(msg)}`;
   }
+  /** Proofs are private files: the admin opens them through the server, never by their raw URL. */
+  const proofSrc = (url) => `/api/payment-proof?u=${encodeURIComponent(url)}`;
+  /** How long a website DP still holds its dates (24 hours, until the admin confirms it). */
+  function holdNote(b) {
+    if (!b.holdUntil) return null;
+    const left = new Date(b.holdUntil) - Date.now();
+    if (left <= 0) return h('small.hold.is-over', 'Lewat 24 jam: tanggal sudah terbuka lagi di kalender. Konfirmasi bila DP valid (selama tanggalnya belum dipesan orang lain).');
+    const hrs = Math.floor(left / 3600e3), min = Math.ceil((left % 3600e3) / 60e3);
+    return h('small.hold', `Tanggal dikunci ${hrs ? `${hrs} jam ` : ''}${min} menit lagi. Konfirmasi sebelum waktunya habis.`);
+  }
   function bookingCard(b) {
     const next = NEXT[b.status];
     const wa = guestWa(b);
@@ -461,11 +471,12 @@
         h('div', h('span', 'Tanggal menginap'), h('b', `${fmtDate(b.checkin, { day: 'numeric', month: 'short' })} → ${fmtDate(b.checkout, { day: 'numeric', month: 'short', year: 'numeric' })}`)),
         h('div', h('span', 'Jumlah tamu'), h('b', `${b.guests} orang`))),
       b.type === 'dp' && h('div.bk-pay',
-        b.proofUrl && h('a.proof', { href: b.proofUrl, target: '_blank', rel: 'noopener', title: 'Buka bukti transfer' }, h('img', { src: b.proofUrl, alt: 'Bukti transfer DP', loading: 'lazy' })),
+        b.proofUrl && h('a.proof', { href: proofSrc(b.proofUrl), target: '_blank', rel: 'noopener', title: 'Buka bukti transfer' }, h('img', { src: proofSrc(b.proofUrl), alt: 'Bukti transfer DP', loading: 'lazy' })),
         h('div',
           h('b', b.dpAmount ? `DP ${rupiah(b.dpAmount)}` : 'DP (nominal dari chat WhatsApp)'),
           b.total && h('small', `Total ${rupiah(b.total)} · DP ${b.dpPercent || 50}%`),
-          b.proofUrl && h('a', { href: b.proofUrl, target: '_blank', rel: 'noopener' }, 'Lihat bukti transfer ↗'),
+          b.proofUrl && h('a', { href: proofSrc(b.proofUrl), target: '_blank', rel: 'noopener' }, 'Lihat bukti transfer ↗'),
+          b.status === 'dp-masuk' && holdNote(b),
           b.status === 'dp-masuk' && h('small.help', 'Cocokkan nominal dan nama di bukti dengan mutasi QRIS Anda sebelum konfirmasi.'))),
       b.type === 'survey' && h('div.bk-note', h('b', 'Minta survey: '), b.surveyDate ? `rencana survey ${fmtDate(b.surveyDate, { weekday: 'long', day: 'numeric', month: 'long' })}. ` : 'jadwal survey belum ditentukan. ', 'Tanggal belum dikunci sampai DP dibayar.'),
       b.notes && h('div.bk-note', h('b', 'Pesan tamu: '), b.notes),

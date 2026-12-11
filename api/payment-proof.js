@@ -1,11 +1,13 @@
 // POST /api/payment-proof — public: a guest uploads the photo/screenshot of their DP transfer.
 // Body: raw image bytes (the browser shrinks it first). Returns { url } to send with the booking.
-// The file gets a long random name, so only the guest and the admin (via the booking) know it.
+// GET /api/payment-proof?u=<url> — admin only: shows a stored proof. On Vercel proofs are
+// private blobs (they show the guest's name and bank details), so their URL alone opens nothing.
 import { randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { IS_VERCEL, rateLimit } from '../lib/store.js';
-import { json, fail, handle, clientIp } from '../lib/http.js';
+import { json, fail, handle, clientIp, requireAdmin } from '../lib/http.js';
+import { isProof, proofAccess } from '../lib/proofs.js';
 
 const MAX = 4 * 1024 * 1024; // Vercel functions accept bodies up to 4.5 MB
 
@@ -29,11 +31,35 @@ export const POST = handle(async (request) => {
 
   if (process.env.BLOB_READ_WRITE_TOKEN) {
     const { put } = await import('@vercel/blob');
-    const blob = await put(name, buf, { access: 'public', contentType: type, addRandomSuffix: false });
+    const opts = { contentType: type, addRandomSuffix: false };
+    let blob;
+    try { blob = await put(name, buf, { ...opts, access: 'private' }); }
+    catch (err) {
+      // A Blob store created as public-only refuses private files: keep bookings working.
+      console.error('private proof upload failed, storing as public', err);
+      blob = await put(name, buf, { ...opts, access: 'public' });
+    }
     return json({ url: blob.url }, 201);
   }
   if (IS_VERCEL) return fail('Penyimpanan belum terhubung. Kirim bukti transfer lewat WhatsApp admin.', 503);
   await mkdir(join(process.cwd(), 'uploads', 'proofs'), { recursive: true });
   await writeFile(join(process.cwd(), 'uploads', name), buf);
   return json({ url: `/uploads/${name}` }, 201);
+});
+
+export const GET = handle(async (request) => {
+  requireAdmin(request);
+  const url = new URL(request.url).searchParams.get('u') || '';
+  if (!isProof(url)) return fail('Bukti transfer tidak valid.');
+  if (url.startsWith('/uploads/')) return new Response(null, { status: 302, headers: { Location: url } });
+  const { get } = await import('@vercel/blob');
+  const result = await get(url, { access: proofAccess(url) });
+  if (!result) return fail('Bukti transfer tidak ditemukan (mungkin sudah dihapus).', 404);
+  return new Response(result.stream, {
+    headers: {
+      'Content-Type': result.blob?.contentType || 'image/jpeg',
+      'Cache-Control': 'private, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
 });

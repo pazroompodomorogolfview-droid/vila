@@ -462,3 +462,7 @@ a.stat:hover { transform: translateY(-2px); box-shadow: 0 10px 26px -12px rgba(1
 .hero-vid .url { display: flex; gap: .4rem; }
 .hero-vid .url .input { flex: 1; min-width: 0; }
 @media (max-width: 560px) { .hero-vid { grid-template-columns: 1fr; } }
+
+/* 24-hour hold of a website DP */
+.bk-pay .hold { display: block; color: #9a4a00; font-weight: 600; }
+.bk-pay .hold.is-over { color: #b42318; }

@@ -44,7 +44,7 @@ Badge di pojok kanan atas admin menunjukkan status penyimpanan:
 
 ## Development lokal
 
-Butuh Node.js 20 atau lebih baru.
+Butuh Node.js 22 atau lebih baru.
 
 ```bash
 npm install

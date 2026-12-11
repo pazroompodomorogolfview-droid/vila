@@ -10,7 +10,7 @@
     "check": "node scripts/check.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
     "@vercel/blob": "^2.9.0"

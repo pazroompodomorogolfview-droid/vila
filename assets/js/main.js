@@ -490,13 +490,12 @@ const CONFIG = Object.assign({ whatsapp: '6285129427471', brand: 'villapuncak_pa
 
   /** After a DP booking: the code, what happens next, and the WhatsApp confirmation to the admin. */
   function showDone(r, data, stay, notes) {
-    const proofLink = /^https?:/.test(proof.url) ? proof.url : location.origin + proof.url;
     const text = [
       `Halo admin ${CONFIG.brand}, saya sudah bayar DP lewat QRIS dan booking di website.`,
       `Kode booking: ${data.code}`,
       ...stay,
       data.dpAmount ? `DP: ${rupiah(data.dpAmount)}` : 'DP: sudah ditransfer via QRIS',
-      `Bukti transfer: ${proofLink}`,
+      'Bukti transfer: sudah saya unggah di website (cek di admin panel).',
       `Catatan: ${notes || '-'}`,
       'Mohon dicek dan dikonfirmasi. Terima kasih.',
     ].join('\n');
