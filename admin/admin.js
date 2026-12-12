@@ -38,6 +38,7 @@
   }
   const svg = (d) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = d; return s; };
   const IC = {
+    check: '<path d="M20 6 9 17l-5-5"/>',
     home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
     bed: '<path d="M2 18V6M2 14h20v4M22 14v-3a3 3 0 0 0-3-3h-8v6M6 11a1.5 1.5 0 1 0 0-.01"/>',
@@ -425,7 +426,7 @@
     dikonfirmasi: ['lunas', 'Tandai sudah bayar'],
     lunas: ['selesai', 'Tandai selesai'],
   };
-  const legend = () => h('div.legend', Object.entries(STATUS_INFO).map(([s, t]) => h('div', h(`span.st.st-${s}`, s), t)));
+  const legend = () => h('div.legend', Object.entries(STATUS_INFO).map(([s, t]) => h('div', h(`span.st.st-${s}`, cap(s)), t)));
 
   function updateBadge() {
     const n = state.bookings.filter(isOpen).length;
@@ -464,8 +465,9 @@
       h('div.bk-head',
         h('div.who', h('b', b.name), h(`span.st.st-${b.status}`, cap(b.status)), b.source === 'admin' && h('span.src', 'dicatat admin'),
           b.type === 'survey' && h('span.src.kind', 'minta survey'), b.type === 'dp' && h('span.src.kind.dp', 'DP via QRIS'), h('br'),
-          wa ? h('a', { href: wa, target: '_blank', rel: 'noopener', title: 'Chat via WhatsApp' }, waPretty(b.phone)) : h('small.help', 'Cari chat tamu ini di WhatsApp admin')),
-        h('div.amt', h('b', `${b.nights} malam`), h('small', `${b.guests} tamu`))),
+          wa && h('a', { href: wa, target: '_blank', rel: 'noopener', title: 'Chat via WhatsApp' }, waPretty(b.phone))),
+        // The code the guest saw after booking (and may quote on WhatsApp).
+        h('div.amt', h('code', { title: 'Kode booking yang dilihat tamu' }, `#${b.id.slice(0, 8).toUpperCase()}`), h('small', `Masuk ${fmtDateTime(b.createdAt)}`))),
       h('div.bk-info',
         h('div', h('span', 'Villa'), h('select.input.bk-villa', { 'aria-label': 'Villa untuk reservasi ini', onchange: async (e) => {
           const prev = b.villaId || '';
@@ -473,7 +475,7 @@
           render();
         } }, h('option', { value: '', selected: !b.villaId }, 'Belum dipilih (minta rekomendasi)'),
         state.content.villas.map((v) => h('option', { value: v.id, selected: b.villaId === v.id }, v.name)))),
-        h('div', h('span', 'Tanggal menginap'), h('b', `${fmtDate(b.checkin, { day: 'numeric', month: 'short' })} → ${fmtDate(b.checkout, { day: 'numeric', month: 'short', year: 'numeric' })}`)),
+        h('div', h('span', 'Tanggal menginap'), h('b', `${fmtDate(b.checkin, { day: 'numeric', month: 'short' })} → ${fmtDate(b.checkout, { day: 'numeric', month: 'short', year: 'numeric' })} · ${b.nights} malam`)),
         h('div', h('span', 'Jumlah tamu'), h('b', `${b.guests} orang`))),
       b.type === 'dp' && h('div.bk-pay',
         b.proofUrl && h('a.proof', { href: proofSrc(b.proofUrl), target: '_blank', rel: 'noopener', title: 'Buka bukti transfer' }, h('img', { src: proofSrc(b.proofUrl), alt: 'Bukti transfer DP', loading: 'lazy' })),
@@ -490,7 +492,7 @@
         next && h('button.btn.sm.green', { onclick: async () => {
           if (next[0] === 'dikonfirmasi' && !b.villaId) return toast('Pilih villanya dulu agar tanggal bisa dicoret di kalender.', true);
           if (await patchBooking(b, { status: next[0] }, next[0] === 'dikonfirmasi' ? 'Dikonfirmasi. Tanggal dicoret di kalender website.' : `Status: ${cap(next[0])}`)) render();
-        } }, `✓ ${next[1]}`),
+        } }, svg(IC.check), next[1]),
         h('span.spacer'),
         h('label', 'Status',
           h('select', { 'aria-label': 'Ubah status', onchange: async (e) => { if (await patchBooking(b, { status: e.target.value }, `Status: ${cap(e.target.value)}`)) render(); } },
@@ -504,7 +506,7 @@
           } catch (err) { toast(err.message, true); }
         } }, svg(IC.trash))),
       h('div.bk-internal',
-        h('span.help', `Catatan internal (hanya terlihat admin) · masuk ${fmtDateTime(b.createdAt)}`),
+        h('span.help', 'Catatan internal (hanya terlihat admin)'),
         h('textarea.input', { rows: 2, placeholder: 'Mis. DP sudah transfer 12 Des, minta extra bed…', value: b.adminNote || '',
           onchange: (e) => patchBooking(b, { adminNote: e.target.value }, 'Catatan disimpan.') })));
   }
@@ -833,7 +835,7 @@
       const samplePhotos = state.content.villas.filter((v) => isIllustration(v.image)).length;
 
       return [
-        h('div.greet', h('h2', `${greet} 👋`), h('p', new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))),
+        h('div.greet', h('h2', `${greet}, Admin`), h('p', new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))),
         fresh.length > 0 && h('div.alert', h('span.ic', svg(IC.bell)),
           h('div', h('b', `${fresh.length} reservasi menunggu tindakan`), h('span', 'Cek bukti DP yang masuk, atau balas permintaan survey lewat WhatsApp.')),
           h('button.btn.primary', { onclick: showStatus('baru') }, 'Lihat permintaan')),
@@ -848,7 +850,7 @@
               ? h('div.mini', upcoming.slice(0, 6).map((b) => h('a.mini-row', { href: '#reservasi' },
                 h('span.date-chip', h('b', parseISO(b.checkin).getDate()), h('i', fmtDate(b.checkin, { month: 'short' }))),
                 h('div.d', h('b', b.name), h('small', `${villaOf(b)} · ${b.nights} malam · ${b.guests} tamu`)),
-                h(`span.st.st-${b.status}`, b.status))))
+                h(`span.st.st-${b.status}`, cap(b.status)))))
               : h('div.empty', svg(IC.cal), 'Belum ada tamu yang dijadwalkan.')),
           card({ title: 'Mulai di sini', desc: 'Langkah penting sebelum website dipromosikan.' },
             h('div.steps',
