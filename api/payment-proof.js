@@ -31,13 +31,12 @@ export const POST = handle(async (request) => {
 
   if (process.env.BLOB_READ_WRITE_TOKEN) {
     const { put } = await import('@vercel/blob');
-    const opts = { contentType: type, addRandomSuffix: false };
+    // Never fall back to a public file: anyone holding the link could see the guest's bank details.
     let blob;
-    try { blob = await put(name, buf, { ...opts, access: 'private' }); }
+    try { blob = await put(name, buf, { contentType: type, addRandomSuffix: false, access: 'private' }); }
     catch (err) {
-      // A Blob store created as public-only refuses private files: keep bookings working.
-      console.error('private proof upload failed, storing as public', err);
-      blob = await put(name, buf, { ...opts, access: 'public' });
+      console.error('private proof upload failed (does the Blob store allow private files?)', err);
+      return fail('Unggah bukti sedang tidak bisa. Kirim bukti transfer lewat WhatsApp admin, lalu pilih "Survey dulu".', 503);
     }
     return json({ url: blob.url }, 201);
   }
@@ -48,7 +47,7 @@ export const POST = handle(async (request) => {
 });
 
 export const GET = handle(async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const url = new URL(request.url).searchParams.get('u') || '';
   if (!isProof(url)) return fail('Bukti transfer tidak valid.');
   if (url.startsWith('/uploads/')) return new Response(null, { status: 302, headers: { Location: url } });

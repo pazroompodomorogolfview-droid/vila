@@ -1,9 +1,9 @@
-// POST /api/auth — login. DELETE — logout. GET — session status.
-import { rateLimit, hitCount } from '../lib/store.js';
-import { json, fail, readJson, handle, isAdmin, adminPassword, safeEqual, sessionCookie, clearCookie, clientIp } from '../lib/http.js';
+// POST /api/auth — login. DELETE — logout (?all=1: every device). GET — session status.
+import { rateLimit, hitCount, bumpSessionEpoch } from '../lib/store.js';
+import { json, fail, readJson, handle, isAdmin, requireAdmin, adminPassword, safeEqual, sessionCookie, clearCookie, clientIp } from '../lib/http.js';
 
 export const GET = handle(async (request) =>
-  json({ loggedIn: isAdmin(request), configured: Boolean(adminPassword()), defaultPassword: !process.env.ADMIN_PASSWORD && Boolean(adminPassword()) }));
+  json({ loggedIn: await isAdmin(request), configured: Boolean(adminPassword()), defaultPassword: !process.env.ADMIN_PASSWORD && Boolean(adminPassword()) }));
 
 export const POST = handle(async (request) => {
   const expected = adminPassword();
@@ -19,4 +19,10 @@ export const POST = handle(async (request) => {
   return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(request) });
 });
 
-export const DELETE = handle(async () => json({ ok: true }, 200, { 'Set-Cookie': clearCookie() }));
+export const DELETE = handle(async (request) => {
+  if (new URL(request.url).searchParams.get('all') === '1') {
+    await requireAdmin(request); // only a logged-in admin may sign everyone out
+    await bumpSessionEpoch();
+  }
+  return json({ ok: true }, 200, { 'Set-Cookie': clearCookie() });
+});

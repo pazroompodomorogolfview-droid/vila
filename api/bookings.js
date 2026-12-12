@@ -1,12 +1,12 @@
 // POST /api/bookings — public request from the website form: "survey" (no payment, dates stay
 // open) or "dp" (DP paid by QRIS, proof uploaded: the dates are held as "dp-masuk").
 // GET / PATCH / DELETE — admin: list, update status/notes, delete.
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHmac } from 'node:crypto';
 import { getContent, listBookings, getBooking, putBooking, deleteBooking, rateLimit, withBookingLock } from '../lib/store.js';
 import { withDefaults } from '../lib/defaults.js';
 import { json, fail, readJson, handle, requireAdmin, clientIp, HttpError } from '../lib/http.js';
 import { BLOCKING, findClash, isBlocking, holdUntil, todayWIB } from '../lib/availability.js';
-import { isProof, deleteProof } from '../lib/proofs.js';
+import { isProof, deleteProof, sweepOrphanProofs } from '../lib/proofs.js';
 
 const STATUSES = ['baru', 'dp-masuk', 'dikonfirmasi', 'lunas', 'selesai', 'batal'];
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
@@ -14,13 +14,18 @@ const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Da
 /** A real calendar day as YYYY-MM-DD (31 February and the like are refused). */
 const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && parse(s).toISOString().slice(0, 10) === s;
 const fmt = (iso) => parse(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** One person (IP) may hold at most this many unconfirmed DPs at once: a random picture uploaded
+ *  as "proof" must not be enough to strike out a whole calendar. */
+const MAX_OPEN_DP = 2;
+/** Who sent a booking, without storing the raw IP address (keyed, so it cannot be reversed). */
+const ipTag = (request) => createHmac('sha256', `pz-ip:${process.env.SESSION_SECRET || process.env.ADMIN_PASSWORD || ''}`).update(clientIp(request)).digest('hex').slice(0, 16);
 const clashError = (c) => new HttpError(`Tanggal bentrok dengan pesanan ${c.name} (${fmt(c.checkin)}–${fmt(c.checkout)}). Batalkan atau ubah pesanan itu dulu.`, 409);
 
 export const POST = handle(async (request) => {
   const b = await readJson(request, 5000);
   // Admin "Tutup tanggal": a booking made outside the website (WhatsApp, phone, other platforms).
   const manual = b.manual === true;
-  if (manual) requireAdmin(request);
+  if (manual) await requireAdmin(request);
   else {
     if (b.website) return json({ ok: true }); // honeypot: silently ignore bots
     if (!(await rateLimit(`book:${clientIp(request)}`, 10, 3600))) return fail('Terlalu banyak permintaan.', 429);
@@ -68,15 +73,18 @@ export const POST = handle(async (request) => {
     notes: str(b.notes, 400),
     adminNote: manual ? str(b.adminNote, 1000) : '',
     type,
-    ...(type === 'dp' && { proofUrl, total, dpAmount, dpPercent: s.dpPercent || 50, holdUntil: holdUntil() }),
+    ...(type === 'dp' && { proofUrl, total, dpAmount, dpPercent: s.dpPercent || 50, holdUntil: holdUntil(s.holdHours) }),
     ...(surveyDate && { surveyDate }),
-    ...(manual && { source: 'admin' }),
+    ...(manual ? { source: 'admin' } : { ipTag: ipTag(request) }),
   };
 
   // Dates already struck out on the calendar cannot be requested (or closed twice). The check
   // and the save run under one lock, so two guests cannot take the same nights at once.
   await withBookingLock(async () => {
     const all = villa ? await listBookings() : [];
+    if (type === 'dp' && all.filter((x) => x.ipTag === booking.ipTag && isBlocking(x) && x.status === 'dp-masuk').length >= MAX_OPEN_DP) {
+      throw new HttpError('Anda masih punya DP yang menunggu konfirmasi admin. Hubungi admin via WhatsApp untuk pesanan berikutnya.', 429);
+    }
     const clash = findClash(all, booking);
     if (clash) {
       if (manual) throw clashError(clash);
@@ -91,13 +99,15 @@ export const POST = handle(async (request) => {
 });
 
 export const GET = handle(async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const list = (await listBookings()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return json({ bookings: list, statuses: STATUSES });
+  await sweepOrphanProofs(list);
+  // The guest's IP tag only serves the limit above: it never leaves the server.
+  return json({ bookings: list.map(({ ipTag: _, ...b }) => b), statuses: STATUSES });
 });
 
 export const PATCH = handle(async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { id, status, adminNote, villa } = await readJson(request, 5000);
   const content = villa ? withDefaults(await getContent()) : null;
   const booking = await withBookingLock(async () => {
@@ -125,11 +135,12 @@ export const PATCH = handle(async (request) => {
     await putBooking(booking);
     return booking;
   });
-  return json({ ok: true, booking });
+  const { ipTag: _, ...safe } = booking;
+  return json({ ok: true, booking: safe });
 });
 
 export const DELETE = handle(async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const id = new URL(request.url).searchParams.get('id');
   if (!id) throw new HttpError('ID wajib diisi.');
   const booking = await getBooking(id);

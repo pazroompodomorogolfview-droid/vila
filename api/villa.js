@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { getContent } from '../lib/store.js';
 import { withDefaults } from '../lib/defaults.js';
 import { renderVillaPage } from '../lib/page.js';
+import { pageCsp } from '../lib/csp.js';
 
 export async function GET(request) {
   const url = new URL(request.url);
@@ -16,9 +17,11 @@ export async function GET(request) {
     const html = await readFile(join(process.cwd(), '404.html'), 'utf8').catch(() => 'Villa tidak ditemukan');
     return new Response(html, { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, s-maxage=30' } });
   }
-  return new Response(renderVillaPage(content, villa, { origin: url.origin }), {
+  const html = renderVillaPage(content, villa, { origin: url.origin });
+  return new Response(html, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': pageCsp(html),
       'Cache-Control': 'public, max-age=0, s-maxage=30, stale-while-revalidate=86400',
     },
   });

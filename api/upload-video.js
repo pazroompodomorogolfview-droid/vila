@@ -7,7 +7,7 @@ const TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
 const MAX = 300 * 1024 * 1024; // 300 MB
 
 export const POST = handle(async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return fail('Unggah video butuh Vercel Blob (aktif di website online). Untuk sementara, tempel link YouTube.', 503);
   }

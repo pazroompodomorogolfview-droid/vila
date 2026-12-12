@@ -10,7 +10,7 @@ const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', '
 const MAX = 4 * 1024 * 1024; // Vercel functions accept bodies up to 4.5 MB
 
 export const POST = handle(async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const type = (request.headers.get('content-type') || '').split(';')[0].trim();
   const ext = TYPES[type];
   if (!ext) return fail('Format gambar harus JPG, PNG, WebP, atau AVIF.', 415);

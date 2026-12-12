@@ -190,13 +190,17 @@
     } catch (err) { $('#login-error').textContent = err.message; }
     finally { btn.disabled = false; btn.textContent = 'Masuk'; }
   });
-  $('#logout').addEventListener('click', async () => {
+  const logout = (all) => async () => {
+    if (all && !confirm('Keluar dari semua perangkat? Semua HP/laptop yang sedang login admin harus login ulang.')) return;
     if (dirty() && !confirm('Ada perubahan yang belum disimpan. Tetap keluar?')) return;
-    await api('/api/auth', { method: 'DELETE' }).catch(() => {});
+    try { await api(`/api/auth${all ? '?all=1' : ''}`, { method: 'DELETE' }); }
+    catch (err) { if (all) return toast(err.message, true); }
     state.content = null;
     $('#savebar').hidden = true;
     showLogin();
-  });
+  };
+  $('#logout').addEventListener('click', logout(false));
+  $('#logout-all').addEventListener('click', logout(true));
 
   async function start() {
     const [c, b] = await Promise.all([api('/api/content'), api('/api/bookings')]);
@@ -209,6 +213,7 @@
     $('#app').hidden = false;
     const notes = [];
     if (c.meta.storage === 'none') notes.push('<b>Database belum terhubung.</b> Perubahan dan reservasi belum bisa disimpan. Di Vercel: Storage → hubungkan Upstash Redis → Redeploy.');
+    if (c.meta.weakPassword) notes.push('<b>Password admin terlalu pendek.</b> Ganti ADMIN_PASSWORD di Vercel → Settings → Environment Variables dengan minimal 12 karakter acak, lalu Redeploy.');
     if (!c.meta.uploads) notes.push('<b>Upload foto belum aktif.</b> Di Vercel: Storage → hubungkan Blob → Redeploy. Sementara itu, gunakan "pakai link gambar".');
     $('#notice').hidden = !notes.length;
     $('#notice').innerHTML = notes.map((n) => `<div>${n}</div>`).join('');
@@ -408,7 +413,7 @@
   /* =================== bookings helpers =================== */
   const STATUS_INFO = {
     baru: 'Minta survey atau bertanya dari website, belum bayar. Tanggal BELUM dicoret di kalender.',
-    'dp-masuk': 'Tamu sudah bayar DP via QRIS dan mengunggah bukti. Tanggal dikunci selama 24 jam. Cek bukti transfer, lalu konfirmasi (atau batalkan bila tidak valid). Bila tidak dikonfirmasi dalam 24 jam, tanggal terbuka lagi.',
+    'dp-masuk': 'Tamu sudah bayar DP via QRIS dan mengunggah bukti. Tanggal dikunci sementara (lama kunci diatur di Kontak & Pengaturan). Cek bukti transfer, lalu konfirmasi (atau batalkan bila tidak valid). Bila tidak dikonfirmasi tepat waktu, tanggal terbuka lagi.',
     dikonfirmasi: 'Villa tersedia dan tamu sudah setuju. Tanggal dicoret di kalender website.',
     lunas: 'Tamu sudah membayar (DP/pelunasan). Tanggal tetap dicoret.',
     selesai: 'Tamu sudah check-out.',
@@ -444,11 +449,11 @@
   }
   /** Proofs are private files: the admin opens them through the server, never by their raw URL. */
   const proofSrc = (url) => `/api/payment-proof?u=${encodeURIComponent(url)}`;
-  /** How long a website DP still holds its dates (24 hours, until the admin confirms it). */
+  /** How long a website DP still holds its dates (until the admin confirms it). */
   function holdNote(b) {
     if (!b.holdUntil) return null;
     const left = new Date(b.holdUntil) - Date.now();
-    if (left <= 0) return h('small.hold.is-over', 'Lewat 24 jam: tanggal sudah terbuka lagi di kalender. Konfirmasi bila DP valid (selama tanggalnya belum dipesan orang lain).');
+    if (left <= 0) return h('small.hold.is-over', 'Waktu kunci habis: tanggal sudah terbuka lagi di kalender. Konfirmasi bila DP valid (selama tanggalnya belum dipesan orang lain).');
     const hrs = Math.floor(left / 3600e3), min = Math.ceil((left % 3600e3) / 60e3);
     return h('small.hold', `Tanggal dikunci ${hrs ? `${hrs} jam ` : ''}${min} menit lagi. Konfirmasi sebelum waktunya habis.`);
   }
@@ -538,7 +543,8 @@
 
   function exportCsv(list) {
     const cols = [['createdAt', 'Masuk'], ['status', 'Status'], ['name', 'Nama'], ['phone', 'WhatsApp'], ['villa', 'Villa'], ['checkin', 'Check-in'], ['checkout', 'Check-out'], ['nights', 'Malam'], ['guests', 'Tamu'], ['notes', 'Catatan tamu'], ['type', 'Jenis'], ['surveyDate', 'Rencana survey'], ['dpAmount', 'DP (Rp)'], ['proofUrl', 'Bukti transfer'], ['adminNote', 'Catatan internal']];
-    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    // A leading = + - @ (or tab/CR) would run as a formula in Excel: prefix it with ' so it stays text.
+    const q = (v) => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, (c) => `'${c}`).replace(/"/g, '""')}"`;
     const csv = [cols.map((c) => q(c[1])).join(','), ...list.map((b) => cols.map(([k]) => q(k === 'villa' ? villaOf(b) : b[k])).join(','))].join('\n');
     const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })), download: `reservasi-villa-${todayISO()}.csv` });
     document.body.append(a); a.click(); a.remove();
@@ -1023,6 +1029,7 @@
         card({ title: 'Pembayaran DP (QRIS)', desc: 'Tamu yang memilih "Langsung DP" scan QRIS ini, membayar, lalu wajib mengunggah bukti transfer sebelum bisa konfirmasi booking.' },
           grid(
             field({ k: 'dpPercent', label: 'Besar DP (% dari total)', type: 'optnum', help: 'Contoh 50 = DP 50%. Dipakai bila villa punya harga per malam.' }, s),
+            field({ k: 'holdHours', label: 'Lama tanggal dikunci (jam)', type: 'optnum', help: 'Setelah tamu mengunggah bukti DP, tanggal dikunci selama ini (2–48 jam) sambil Anda mengecek transfer. Makin singkat, makin sulit kalender diblokir dengan bukti palsu.' }, s),
             field({ k: 'qris', label: 'Gambar QRIS', type: 'image', help: 'Pakai gambar QRIS asli dari bank/aplikasi Anda (jangan dikompres berlebihan agar tetap bisa di-scan).' }, s))),
         card({ title: 'Jam check-in & check-out' },
           grid(
