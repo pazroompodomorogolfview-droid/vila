@@ -1023,9 +1023,10 @@
             h('div.fld', field({ k: 'whatsapp', label: 'Nomor WhatsApp', inputType: 'tel', placeholder: '085129427471', onChange: updWa }, s), waPreview, waTest),
             field({ k: 'email', label: 'Email (opsional)', inputType: 'email', placeholder: 'nama@email.com' }, s),
             field({ k: 'instagram', label: 'Link Instagram (opsional)', full: true, placeholder: 'https://instagram.com/namaakun' }, s))),
-        card({ title: 'Pemberitahuan pesanan', desc: 'Email yang dikirim setiap ada DP masuk atau permintaan survey dari website, agar DP tidak terlewat selama tanggalnya dikunci.' },
+        card({ title: 'Pemberitahuan pesanan', desc: 'Dikirim setiap ada DP masuk atau permintaan survey dari website, agar DP tidak terlewat selama tanggalnya dikunci.' },
           grid(
-            !state.meta.notify && tip('Pengirim email belum terhubung. Di Vercel: <b>Integrations → Resend</b> → hubungkan ke proyek ini, lalu Redeploy. Sebelum punya domain sendiri, email hanya bisa dikirim ke alamat email akun Resend Anda.', true),
+            state.meta.telegram ? tip('<b>Telegram aktif.</b> Setiap pesanan baru dikirim ke bot Telegram admin.') : tip('Telegram belum terhubung (TELEGRAM_BOT_TOKEN dan TELEGRAM_CHAT_ID di Vercel).', true),
+            !state.meta.notify && tip('Email belum aktif: butuh domain sendiri dan Resend (Vercel → Integrations). Sampai saat itu, kolom di bawah belum dipakai.'),
             field({ k: 'notifyEmail', label: 'Kirim pemberitahuan ke email', inputType: 'email', full: true, placeholder: 'nama@gmail.com', help: 'Kosongkan bila tidak ingin menerima email. Foto bukti transfer tidak dilampirkan (tetap hanya bisa dibuka di admin).' }, s))),
         card({ title: 'Area & peta', desc: 'Peta di bagian Area & wisata website.', acts: viewLink('lokasi') },
           grid(
