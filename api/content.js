@@ -4,6 +4,7 @@ import { withDefaults, VILLA_FEATURES } from '../lib/defaults.js';
 import { sanitizeContent, FACILITY_ICONS } from '../lib/validate.js';
 import { json, readJson, requireAdmin, handle, weakPassword } from '../lib/http.js';
 import { ICONS } from '../lib/page.js';
+import { notifyReady } from '../lib/notify.js';
 
 export const GET = handle(async (request) => {
   await requireAdmin(request);
@@ -16,6 +17,7 @@ export const GET = handle(async (request) => {
       storage: HAS_REDIS ? 'redis' : IS_VERCEL ? 'none' : 'local',
       uploads: Boolean(process.env.BLOB_READ_WRITE_TOKEN) || !IS_VERCEL,
       weakPassword: weakPassword(),
+      notify: notifyReady(),
     },
   });
 });

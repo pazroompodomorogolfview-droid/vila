@@ -7,6 +7,7 @@ import { withDefaults } from '../lib/defaults.js';
 import { json, fail, readJson, handle, requireAdmin, clientIp, HttpError } from '../lib/http.js';
 import { BLOCKING, findClash, isBlocking, holdUntil, todayWIB } from '../lib/availability.js';
 import { isProof, deleteProof, sweepOrphanProofs } from '../lib/proofs.js';
+import { notifyAdmin } from '../lib/notify.js';
 
 const STATUSES = ['baru', 'dp-masuk', 'dikonfirmasi', 'lunas', 'selesai', 'batal'];
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
@@ -94,6 +95,7 @@ export const POST = handle(async (request) => {
     }
     await putBooking(booking);
   });
+  if (!manual) await notifyAdmin(booking, s, new URL(request.url).origin); // email the admin (if set up)
   // Short code the guest can quote on WhatsApp.
   return json({ ok: true, id: booking.id, code: booking.id.slice(0, 8).toUpperCase(), status, dpAmount, ...(manual && { booking }) }, 201);
 });

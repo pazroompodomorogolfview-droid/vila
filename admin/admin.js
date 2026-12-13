@@ -1023,6 +1023,10 @@
             h('div.fld', field({ k: 'whatsapp', label: 'Nomor WhatsApp', inputType: 'tel', placeholder: '085129427471', onChange: updWa }, s), waPreview, waTest),
             field({ k: 'email', label: 'Email (opsional)', inputType: 'email', placeholder: 'nama@email.com' }, s),
             field({ k: 'instagram', label: 'Link Instagram (opsional)', full: true, placeholder: 'https://instagram.com/namaakun' }, s))),
+        card({ title: 'Pemberitahuan pesanan', desc: 'Email yang dikirim setiap ada DP masuk atau permintaan survey dari website, agar DP tidak terlewat selama tanggalnya dikunci.' },
+          grid(
+            !state.meta.notify && tip('Pengirim email belum terhubung. Di Vercel: <b>Integrations → Resend</b> → hubungkan ke proyek ini, lalu Redeploy. Sebelum punya domain sendiri, email hanya bisa dikirim ke alamat email akun Resend Anda.', true),
+            field({ k: 'notifyEmail', label: 'Kirim pemberitahuan ke email', inputType: 'email', full: true, placeholder: 'nama@gmail.com', help: 'Kosongkan bila tidak ingin menerima email. Foto bukti transfer tidak dilampirkan (tetap hanya bisa dibuka di admin).' }, s))),
         card({ title: 'Area & peta', desc: 'Peta di bagian Area & wisata website.', acts: viewLink('lokasi') },
           grid(
             field({ k: 'address', label: 'Area usaha (untuk Google)', full: true, placeholder: 'Cisarua, Bogor, Jawa Barat' }, s),
