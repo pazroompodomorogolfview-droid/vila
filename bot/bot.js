@@ -40,7 +40,8 @@ const { replyTo, statusChangeText, menuText, bookingCode } = await import('./rep
 const { withDefaults } = await import('../lib/defaults.js');
 const { askAI, aiReady, aiModels } = await import('./ai.js');
 
-const PAUSE_HOURS = Number(process.env.BOT_PAUSE_HOURS) || 12; // silence after the admin replies by hand
+// After the admin types in a chat, the bot waits this long after the admin's LAST message, then answers again.
+const PAUSE_MINUTES = Number(process.env.BOT_PAUSE_MINUTES) || 60;
 const POLL_SECONDS = 60; // how often the admin panel's status changes are checked
 const LOG_FILE = join(DATA, 'bot.log');
 const stamp = () => new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' });
@@ -81,8 +82,8 @@ function learnStyle(text) {
 const adminSamples = () => (state.adminSamples || []).slice(-25);
 
 /* ---------- recent conversation, for the AI (memory only, never written to disk) ---------- */
-const AI_PER_CHAT_DAY = Number(process.env.BOT_AI_PER_CHAT_DAY) || 40; // cost guard
-const AI_PER_DAY = Number(process.env.BOT_AI_PER_DAY) || 500;
+const AI_PER_CHAT_DAY = Number(process.env.BOT_AI_PER_CHAT_DAY) || 200; // guard against a runaway chat
+const AI_PER_DAY = Number(process.env.BOT_AI_PER_DAY) || 3000;
 const histories = new Map();
 function remember(jid, role, text) {
   if (!text) return;
@@ -149,6 +150,7 @@ const sendingTo = new Map(); // jid -> number of bot messages in flight
 const globalHits = [];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const digits = (jid) => String(jid || '').split('@')[0].split(':')[0];
 const ownJids = () => [sock?.user?.id && jidNormalizedUser(sock.user.id), sock?.user?.lid && jidNormalizedUser(sock.user.lid)].filter(Boolean);
 
@@ -184,7 +186,7 @@ function allowed(c) {
   const now = Date.now();
   c.hits = c.hits.filter((t) => now - t < 10 * 60e3);
   while (globalHits.length && now - globalHits[0] > 60e3) globalHits.shift();
-  if (c.hits.length >= 6 || globalHits.length >= 20) return false;
+  if (c.hits.length >= 20 || globalHits.length >= 40) return false;
   c.hits.push(now); globalHits.push(now);
   return true;
 }
@@ -193,7 +195,10 @@ function textOf(message) {
   const m = normalizeMessageContent(message) || {};
   return {
     text: m.conversation || m.extendedTextMessage?.text || m.imageMessage?.caption || m.videoMessage?.caption || m.documentMessage?.caption || m.documentWithCaptionMessage?.message?.documentMessage?.caption || '',
-    media: Boolean(m.imageMessage || m.documentMessage || m.documentWithCaptionMessage),
+    media: Boolean(m.imageMessage || m.documentMessage || m.documentWithCaptionMessage || m.videoMessage),
+    voice: Boolean(m.audioMessage),
+    sticker: Boolean(m.stickerMessage),
+    place: m.locationMessage || m.liveLocationMessage ? 'lokasi' : m.contactMessage || m.contactsArrayMessage ? 'kontak' : '',
     control: Boolean(m.protocolMessage || m.reactionMessage),
   };
 }
@@ -215,8 +220,9 @@ async function onMessage(msg) {
   if (!jid || isJidGroup(jid) || isJidBroadcast(jid) || isJidStatusBroadcast(jid) || isJidNewsletter(jid)) return;
   const sentAt = Number(msg.messageTimestamp || 0) * 1000;
   if (sentAt && Date.now() - sentAt > 5 * 60e3) return; // old messages (history sync, reconnect)
-  const { text, media, control } = textOf(msg.message);
+  const { text, media, control, voice, sticker, place } = textOf(msg.message);
   if (control && !text) return;
+  if (sticker && !text) return; // a sticker needs no answer
 
   if (msg.key.fromMe) {
     if (ownJids().includes(jidNormalizedUser(jid))) return onSelfCommand(jid, text);
@@ -224,10 +230,10 @@ async function onMessage(msg) {
     remember(jid, 'assistant', text);
     learnStyle(text);
     // The admin typed in this chat: the bot steps aside.
-    chat(jid).pausedUntil = Date.now() + PAUSE_HOURS * 3600e3;
+    chat(jid).pausedUntil = Date.now() + PAUSE_MINUTES * 60e3;
     chat(jid).pauseReason = 'admin membalas dari HP';
     save();
-    log(`Admin membalas ${digits(jid)}: bot diam di chat ini ${PAUSE_HOURS} jam`);
+    log(`Admin membalas ${digits(jid)}: bot diam di chat ini ${PAUSE_MINUTES} menit sejak pesan admin terakhir`);
     return;
   }
 
@@ -252,6 +258,8 @@ async function onMessage(msg) {
   if (c.pausedUntil > Date.now()) return log(`Pesan dari ${digits(jid)} tidak dibalas: chat sedang ditangani admin (${c.pauseReason || 'diam'}, ${Math.round((c.pausedUntil - Date.now()) / 60e3)} menit lagi)`);
 
   let out = r;
+  if (!out && voice) out = { intent: 'voice', text: pick(['Maaf kak, aku lagi gak bisa dengerin VN nih 🙏 Boleh diketik aja?', 'Kak, VN-nya belum bisa aku putar sekarang. Ketik aja ya, biar cepet aku bantu 😊']) };
+  if (!out && place && !text) out = { intent: place, text: `Siap kak, ${place}-nya udah aku terima 🙏 Ada yang mau ditanyain soal villa?` };
   if (!out && media && Date.now() - c.mediaAt > 30 * 60e3) {
     c.mediaAt = Date.now();
     out = { intent: 'media', text: 'Siap kak, udah aku terima ya. Aku cek dulu 🙏' };
@@ -269,9 +277,14 @@ async function onMessage(msg) {
     }
   }
   if (!out && firstContact) out = { intent: 'menu', text: menuText(data.settings) };
-  if (!out) return log(`Pesan dari ${digits(jid)} tidak dibalas: tidak ada jawaban (AI gagal atau pesan tidak dikenali)`);
+  // Last resort: every AI failed (or none is set up). A short human reply, and the admin is told.
+  if (!out && (text || media)) {
+    out = { intent: 'cadangan', handoff: true, text: pick(['Bentar ya kak, aku cek dulu 🙏', 'Siap kak, aku cekin dulu ya, nanti aku kabarin 😊', 'Oke kak, sebentar ya aku lihat dulu 🙏']) };
+    log(`Semua AI gagal untuk pesan dari ${digits(jid)}: dibalas kalimat cadangan`);
+  }
+  if (!out) return log(`Pesan dari ${digits(jid)} tidak dibalas: pesan kosong`);
   if (out.intent === 'menu' && Date.now() - c.greetedAt < 2 * 60e3) return;
-  if (!allowed(c)) return log(`Batas balasan tercapai untuk ${digits(jid)}`);
+  if (!allowed(c)) return log(`Batas balasan anti-spam tercapai untuk ${digits(jid)} (20 per 10 menit): pesan ini tidak dibalas`);
 
   if (out.intent === 'menu') c.greetedAt = Date.now();
   else if (firstContact) c.greetedAt = Date.now();

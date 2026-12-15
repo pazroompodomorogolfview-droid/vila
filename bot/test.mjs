@@ -7,6 +7,7 @@ const today = '2026-12-15';
 const now = '2026-12-15T05:00:00.000Z';
 const content = withDefaults(null);
 const villas = content.villas;
+content.villas.find((v) => v.id === 'dinar-2').price = 1500000;
 
 // Dates
 assert.deepEqual(findDates('20-22 Des', today), ['2026-12-20', '2026-12-22']);
@@ -29,7 +30,7 @@ const booking = {
   id: 'a1b2c3d4-0000-4000-8000-000000000000', status: 'dp-masuk', name: 'Budi', villaId: 'dinar-2', villaName: 'Villa Dinar 2',
   checkin: '2026-12-20', checkout: '2026-12-22', nights: 2, total: 3000000, dpAmount: 1500000, holdUntil: '2026-12-15T17:00:00.000Z',
 };
-const ctx = { content: null, bookings: [booking], now, today };
+const ctx = { content, bookings: [booking], now, today };
 
 // Booking code
 let r = replyTo('Halo admin, saya sudah bayar DP.\nKode booking: A1B2C3D4\nVilla: Villa Dinar 2', ctx);
@@ -41,7 +42,7 @@ r = replyTo('cek dinar 2 20-22 des', ctx);
 assert.equal(r.intent, 'dates'); assert.match(r.text, /Dinar 2: sudah terisi \(20 Des–22 Des\)/);
 assert.doesNotMatch(r.text, /Budi/); // never another guest's name
 r = replyTo('cek dinar 2 22-24 des', ctx); // the checkout day is free for the next guest
-assert.match(r.text, /Dinar 2: \*kosong\*/);
+assert.match(r.text, /Dinar 2: \*kosong\* · Rp1\.500\.000\/malam \(total Rp3\.000\.000\)/);
 r = replyTo('yang kosong 21 des?', ctx);
 assert.match(r.text, /Nadira: \*kosong\*/); assert.match(r.text, /Dinar 2: sudah terisi/);
 assert.equal(replyTo('cek dinar 2 1 des', ctx).intent, 'dates'); // "1 des" = next year's

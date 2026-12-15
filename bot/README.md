@@ -19,7 +19,7 @@ Bot ini berjalan di laptop/PC dan tersambung ke nomor WhatsApp admin sebagai **p
 | Foto/berkas (misalnya bukti transfer) | "Sudah kami terima, admin akan mengecek" |
 
 **Pertanyaan lain apa pun dijawab AI** (Google Gemini gratis, atau Claude), misalnya "villa yang muat 30 orang ada?", "ada kolam renang air panas?", "dekat Taman Safari nggak?", "bisa bawa hewan?", atau "kalau batal DP-nya kembali?". AI menjawab dari isi website: villa, fasilitas, FAQ, aturan bayar & batal, wisata sekitar, dan kalender. Data itu diambil langsung dari database, jadi begitu Anda mengubah teks di panel admin, AI ikut tahu. Aturannya:
-- AI **tidak pernah menyebut harga atau nominal DP**, karena harga dikonfirmasi admin.
+- **Harga**: AI menyebut *harga dasar per malam* dari panel admin (Villa → harga), lalu menghitung total dan DP kalau tamu memberi tanggal. AI selalu menambahkan bahwa harga bisa beda saat akhir pekan atau libur panjang, dan admin mengonfirmasi total akhirnya. Balasan *cek tanggal* juga menampilkan harga. Villa yang harganya kosong di panel admin tidak diberi harga. Untuk tawar-menawar atau diskon, chat diserahkan ke admin. Agar bot tidak menyebut harga sama sekali, tambahkan `BOT_SHOW_PRICES=0` di `.env.local`. **Pastikan harga di panel admin benar**, karena angka itulah yang dikirim ke tamu.
 - AI tidak mengarang. Kalau informasinya tidak ada di website, AI bilang admin akan memastikan.
 - Untuk soal harga, nego, refund, keluhan, bukti transfer, atau hal yang AI tidak yakin, AI membalas "aku cek dulu ya kak" dan **tetap menjawab pertanyaan lain** di chat itu. Kalau `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` diisi di `.env.local` (nilainya sama dengan yang di Vercel), Anda mendapat pemberitahuan Telegram "chat butuh admin" beserta tombol untuk membuka chatnya. Bot baru diam setelah Anda sendiri membalas dari HP.
 - AI mengingat percakapan 6 jam terakhir di chat yang sama (hanya di memori, tidak disimpan ke disk).
@@ -34,7 +34,9 @@ Supaya gayanya makin mirip Anda:
 
 **Konfirmasi DP otomatis.** Saat status sebuah reservasi diubah di panel admin menjadi *dikonfirmasi*, *lunas*, atau *batal*, bot mengirim pesan ke tamu itu dalam satu menit. Pesan hanya bisa dikirim kalau tamu pernah mengirim kode booking-nya di WhatsApp, atau nomornya tercatat di reservasi. Setelah tamu mengirim kode, nomornya otomatis disimpan di reservasi.
 
-**Admin ambil alih.** Begitu admin membalas sendiri di sebuah chat (dari HP), bot diam di chat itu selama 12 jam.
+**Admin ambil alih.** Begitu admin membalas sendiri di sebuah chat (dari HP), bot diam di chat itu sampai 60 menit setelah pesan admin yang terakhir, lalu membalas lagi. Lamanya bisa diubah dengan `BOT_PAUSE_MINUTES=60`.
+
+**Bot tidak pernah diam.** Kalau semua AI sedang penuh atau gagal, bot tetap membalas dengan kalimat wajar ("bentar ya kak, aku cek dulu 🙏") dan memberi tahu admin lewat Telegram (kalau diatur). Voice note dibalas "boleh diketik aja?". Lokasi dan kontak juga dibalas. Stiker tidak dibalas, seperti manusia. Bot hanya diam kalau: bot dimatikan (`bot off`), admin sedang membalas di chat itu, satu chat mengirim lebih dari 20 pesan dalam 10 menit (pengaman anti-spam), atau laptop mati atau internet putus.
 
 **Perintah admin.** Buka chat *Kirim pesan ke diri sendiri* (chat dengan nomor sendiri), lalu ketik:
 - `bot off`: bot berhenti membalas siapa pun
@@ -89,10 +91,10 @@ Catatan:
 **Berbayar (opsional): Claude**
 Kalau `ANTHROPIC_API_KEY=...` diisi (kunci dari console.anthropic.com → API Keys, perlu saldo), bot memakai Claude Opus 5.5 lebih dulu, dan layanan gratis menjadi cadangan. Perkiraan biayanya sekitar Rp200 sampai Rp500 per jawaban. Pemakaiannya bisa dipantau di console.anthropic.com → Usage.
 
-Apa pun AI-nya, bot membatasi 40 jawaban AI per chat per hari dan 500 per hari untuk semua chat. Batas ini bisa diubah di `.env.local`:
+Pengaman agar tidak ada chat yang menghabiskan kuota: maksimal 200 jawaban AI per chat per hari dan 3.000 per hari untuk semua chat. Setelah itu bot membalas dengan kalimat cadangan. Batas ini bisa diubah di `.env.local`:
 ```
-BOT_AI_PER_CHAT_DAY=40
-BOT_AI_PER_DAY=500
+BOT_AI_PER_CHAT_DAY=200
+BOT_AI_PER_DAY=3000
 ```
 
 Jangan bagikan kunci-kunci itu ke siapa pun. File `.env.local` tidak ikut di-commit.

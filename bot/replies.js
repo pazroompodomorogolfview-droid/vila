@@ -196,7 +196,10 @@ function availabilityText(stay, villas, bookings, s, now) {
   const head = `📅 *${fmtDay(stay.checkin)} → ${fmtDay(stay.checkout)}* (${stay.nights} malam)`;
   const line = (v) => {
     const probe = { villaId: v.id, checkin: stay.checkin, checkout: stay.checkout };
-    if (!findClash(bookings.filter((b) => isBlocking(b, now)), probe)) return `✅ ${v.name}: *kosong*`;
+    if (!findClash(bookings.filter((b) => isBlocking(b, now)), probe)) {
+      const price = process.env.BOT_SHOW_PRICES !== '0' && v.price ? ` · ${rupiah(v.price)}/malam${stay.nights > 1 ? ` (total ${rupiah(v.price * stay.nights)})` : ''}` : '';
+      return `✅ ${v.name}: *kosong*${price}`;
+    }
     const taken = bookedRanges(bookings.filter((b) => isBlocking(b, now)), v.id, stay.checkin).filter((r) => r[0] < stay.checkout);
     return `❌ ${v.name}: sudah terisi${taken.length ? ` (${taken.map(([a, b]) => `${fmtShort(a)}–${fmtShort(b)}`).join(', ')})` : ''}`;
   };
@@ -205,7 +208,9 @@ function availabilityText(stay, villas, bookings, s, now) {
   const out = [head, ...lines];
   if (villas.length > 1 && !free) out.push('', 'Yah, semuanya udah keisi di tanggal itu kak. Coba geser tanggal, atau aku bantu cariin alternatif?');
   out.push('', free
-    ? 'Itu sesuai kalender ya kak, nanti aku pastikan lagi sekalian kasih harganya. Mau dicek untuk berapa orang?'
+    ? (process.env.BOT_SHOW_PRICES !== '0' && villas.some((v) => v.price)
+      ? `Itu sesuai kalender ya kak, harga dasar bisa beda pas akhir pekan atau libur panjang. DP-nya ${s.dpPercent || 50}% buat kunci tanggal. Nanti aku pastikan lagi totalnya. Mau buat berapa orang?`
+      : 'Itu sesuai kalender ya kak, nanti aku pastikan lagi sekalian kasih harganya. Mau dicek untuk berapa orang?')
     : 'Mau aku cekin tanggal lain kak?');
   const url = site(s);
   if (free && url) out.push(`Booking & DP online: ${url}/#pesan`);
