@@ -57,6 +57,20 @@ function save() {
 }
 const chat = (jid) => (state.chats[jid] ||= { greetedAt: 0, pausedUntil: 0, hits: [], mediaAt: 0 });
 
+/* ---------- the admin's own way of writing (data/state.json) ---------- */
+// Replies the admin types on the phone become style examples for the AI. Messages with prices,
+// numbers, links or account details are never kept, so the AI cannot copy them.
+const MONEY = /(rp\.?\s?\d|\d\s?(rb|ribu|k|jt|juta)\b|\d[.,]\d{3}|\d{5,}|rek(ening)?\b|norek|bca|bri|bni|mandiri|dana|ovo|gopay|https?:|www\.|@)/i;
+function learnStyle(text) {
+  const t = String(text || '').trim();
+  if (t.length < 6 || t.length > 300 || MONEY.test(t)) return;
+  const list = (state.adminSamples ||= []).filter((x) => x !== t);
+  list.push(t);
+  state.adminSamples = list.slice(-40);
+  save();
+}
+const adminSamples = () => (state.adminSamples || []).slice(-25);
+
 /* ---------- recent conversation, for the AI (memory only, never written to disk) ---------- */
 const AI_PER_CHAT_DAY = Number(process.env.BOT_AI_PER_CHAT_DAY) || 40; // cost guard
 const AI_PER_DAY = Number(process.env.BOT_AI_PER_DAY) || 500;
@@ -120,13 +134,14 @@ async function phoneOf(msg) {
 }
 
 /** Sends like a person: "typing…" first, a pause that grows with the length, then the message. */
-async function send(jid, content, { quick = false } = {}) {
+async function send(jid, content, { spent = 0 } = {}) {
   const text = content.text || content.caption || '';
   sendingTo.set(jid, (sendingTo.get(jid) || 0) + 1);
   try {
     await sock.sendPresenceUpdate('composing', jid).catch(() => {});
     // An AI answer already took a few seconds to write: no extra pause then.
-    await sleep(quick ? 400 : Math.min(1200 + text.length * 15, 4500) + Math.random() * 800);
+    // Typing time like a person (about 30 ms a letter), minus the time the AI already took.
+    await sleep(Math.max(300, Math.min(1500 + text.length * 30, 7000) + Math.random() * 1000 - spent));
     remember(jid, 'assistant', text);
     const sent = await sock.sendMessage(jid, content);
     if (sent?.key?.id) { botMsgIds.add(sent.key.id); if (botMsgIds.size > 1000) botMsgIds.delete(botMsgIds.values().next().value); }
@@ -178,6 +193,7 @@ async function onMessage(msg) {
     if (ownJids().includes(jidNormalizedUser(jid))) return onSelfCommand(jid, text);
     if (botMsgIds.has(msg.key.id) || sendingTo.get(jid)) return;
     remember(jid, 'assistant', text);
+    learnStyle(text);
     // The admin typed in this chat: the bot steps aside.
     chat(jid).pausedUntil = Date.now() + PAUSE_HOURS * 3600e3;
     save();
@@ -190,7 +206,7 @@ async function onMessage(msg) {
   const [data, bookings] = await Promise.all([content(), store.listBookings()]);
   let r = replyTo(text, { content: data, bookings });
   // With the AI on, the menu answers a bare greeting only: 'halo kak, ada villa untuk 30 orang?' goes to the AI.
-  if (r?.intent === 'menu' && aiReady() && text.trim().split(/\s+/).length > 3) r = null;
+  if (r?.intent === 'menu' && aiReady()) r = null; // the AI greets like a person, not with a menu
   // Same for the general info / villa list: "lokasi villa dinar 2 di mana?" gets a real answer.
   if (['info', 'list'].includes(r?.intent) && aiReady() && text.trim().split(/\s+/).length > 4) r = null;
 
@@ -206,7 +222,7 @@ async function onMessage(msg) {
   let out = r;
   if (!out && media && Date.now() - c.mediaAt > 30 * 60e3) {
     c.mediaAt = Date.now();
-    out = { intent: 'media', text: 'Terima kasih, kiriman Anda sudah kami terima. Admin akan mengeceknya (misalnya bukti transfer) dan membalas di chat ini 🙏' };
+    out = { intent: 'media', text: 'Siap kak, udah aku terima ya. Aku cek dulu 🙏' };
   }
   const firstContact = Date.now() - c.greetedAt > 24 * 3600e3;
   // Any other question: Claude answers from the website's content and calendar.
@@ -214,8 +230,9 @@ async function onMessage(msg) {
     if (!aiAllowed(c)) log(`Batas jawaban AI hari ini tercapai untuk ${digits(jid)}`);
     else {
       await sock.sendPresenceUpdate('composing', jid).catch(() => {});
-      const ai = await askAI(histories.get(jid) || [], { content: data, bookings });
-      if (ai) out = { intent: `${ai.model}${ai.handoff ? ' → admin' : ''}`, text: ai.text, handoff: ai.handoff, quick: true };
+      const t0 = Date.now();
+      const ai = await askAI(histories.get(jid) || [], { content: data, bookings, adminSamples: adminSamples() });
+      if (ai) out = { intent: `${ai.model}${ai.handoff ? ' → admin' : ''}`, text: ai.text, handoff: ai.handoff, ai: true, spent: Date.now() - t0 };
       else await sock.sendPresenceUpdate('paused', jid).catch(() => {});
     }
   }
@@ -225,7 +242,7 @@ async function onMessage(msg) {
   if (!allowed(c)) return log(`Batas balasan tercapai untuk ${digits(jid)}`);
 
   if (out.intent === 'menu') c.greetedAt = Date.now();
-  else if (firstContact) { c.greetedAt = Date.now(); out = { ...out, text: out.text && `Halo, ini balasan otomatis *${data.settings.siteName}* 🙏\n\n${out.text}` }; }
+  else if (firstContact) c.greetedAt = Date.now();
   if (out.handoff) c.pausedUntil = Date.now() + PAUSE_HOURS * 3600e3;
   save();
 
@@ -233,7 +250,11 @@ async function onMessage(msg) {
     const src = /^https?:\/\//.test(out.image) ? out.image : join(ROOT, out.image.replace(/^\/+/, ''));
     if (/^https?:/.test(src) || existsSync(src)) await send(jid, { image: { url: src }, caption: out.caption });
     else await send(jid, { text: out.caption });
-  } else await send(jid, { text: out.text }, { quick: out.quick });
+  } else if (out.ai) {
+    const bubbles = out.text.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+    const parts = bubbles.length > 3 ? [...bubbles.slice(0, 2), bubbles.slice(2).join('\n\n')] : bubbles;
+    for (const [i, part] of parts.entries()) await send(jid, { text: part }, { spent: i ? 0 : out.spent });
+  } else await send(jid, { text: out.text });
   log(`Balas ${digits(jid)} (${out.intent})`);
 }
 

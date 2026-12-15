@@ -1,0 +1,14 @@
+# Catatan gaya membalas untuk AI bot WhatsApp.
+# Tulis bebas di bawah, dengan bahasa sehari-hari. Baris yang diawali # diabaikan.
+# Setelah mengubah file ini, tidak perlu menyalakan ulang bot: langsung dipakai di chat berikutnya.
+#
+# Contoh yang bisa ditulis:
+#   Panggil tamu "kak". Aku biasa pakai "siap kak", "boleh kak", "aku cekin dulu ya".
+#   Jangan terlalu banyak emoji, paling 🙏 atau 😊.
+#   Kalau tamu tanya parkir bus: villa Zio 2 bisa masuk bus besar, villa lain cuma elf.
+#   Kalau tamu tanya bawa hewan: boleh di villa Dinar 1 dan Dinar 2 saja.
+#   Jangan janjikan check-in lebih awal, bilang "nanti aku tanyain dulu ya kak".
+#
+# Info yang ditulis di sini dianggap benar oleh AI, jadi tulis hanya yang pasti.
+# Jangan tulis harga di sini: AI tetap dilarang menyebut harga.
+

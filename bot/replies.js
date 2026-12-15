@@ -116,10 +116,10 @@ const site = (s) => (s.siteUrl || process.env.SITE_URL || '').replace(/\/$/, '')
 
 export function menuText(s) {
   return [
-    `Halo, terima kasih sudah menghubungi *${s.siteName}* 🙏`,
-    'Ini balasan otomatis. Admin juga akan membalas Anda secepatnya.',
+    `Halo kak, makasih udah chat *${s.siteName}* 🙏`,
+    'Lagi cari villa buat tanggal berapa dan berapa orang? Biar aku bantu cekin.',
     '',
-    'Anda bisa langsung ketik:',
+    'Bisa juga langsung ketik:',
     '• *cek* + villa + tanggal, contoh: _cek Dinar 2 20-22 Des_',
     '• *kosong* + tanggal, contoh: _yang kosong 24-25 Des_',
     '• *kode booking* Anda, contoh: _A1B2C3D4_',
@@ -203,10 +203,10 @@ function availabilityText(stay, villas, bookings, s, now) {
   const lines = villas.map(line);
   const free = lines.filter((l) => l.startsWith('✅')).length;
   const out = [head, ...lines];
-  if (villas.length > 1 && !free) out.push('', 'Semua villa di atas sudah terisi untuk tanggal ini. Coba tanggal lain, atau ketik *admin* untuk dicarikan alternatif.');
+  if (villas.length > 1 && !free) out.push('', 'Yah, semuanya udah keisi di tanggal itu kak. Coba geser tanggal, atau aku bantu cariin alternatif?');
   out.push('', free
-    ? 'Harga dan nominal DP dikonfirmasi admin di chat ini. Ketersediaan mengikuti kalender website, admin akan memastikan lagi.'
-    : 'Ketik tanggal lain untuk cek lagi.');
+    ? 'Itu sesuai kalender ya kak, nanti aku pastikan lagi sekalian kasih harganya. Mau dicek untuk berapa orang?'
+    : 'Mau aku cekin tanggal lain kak?');
   const url = site(s);
   if (free && url) out.push(`Booking & DP online: ${url}/#pesan`);
   return out.join('\n');
@@ -235,24 +235,24 @@ export function replyTo(text, { content, bookings, now = new Date().toISOString(
     const b = bookings.find((x) => x.id.slice(0, 8).toLowerCase() === m[1].toLowerCase());
     if (b) return { intent: 'code', text: bookingStatusText(b, s, now), link: b.id };
   }
-  if (/kode\s*booking/i.test(raw)) return { intent: 'code-unknown', text: 'Kode booking itu tidak kami temukan. Periksa lagi 8 huruf/angka kodenya, atau tunggu admin membalas chat ini.' };
+  if (/kode\s*booking/i.test(raw)) return { intent: 'code-unknown', text: 'Hmm kode booking itu belum ketemu kak. Coba cek lagi 8 huruf/angkanya ya, nanti aku bantu cek juga 🙏' };
 
   // 2. "admin": the bot steps aside in this chat.
   if (WANTS_ADMIN.test(low) && raw.length < 120) {
-    return { intent: 'admin', handoff: true, text: 'Baik, pesan Anda sudah diteruskan. Admin akan membalas langsung di chat ini secepatnya 🙏' };
+    return { intent: 'admin', handoff: true, text: 'Siap kak, bentar ya 🙏' };
   }
 
   // 3. Free dates (also the website's survey / DP messages, which carry the villa and dates).
   const villasNamed = findVillas(raw, c.villas);
   const stay = findStay(withoutVillaNames(raw, c.villas), today);
   if (stay && (villasNamed.length || ASKS_DATES.test(low))) {
-    if (stay.checkin < today) return { intent: 'dates-past', text: `Tanggal ${fmtDay(stay.checkin)} sudah lewat. Kirim tanggal mulai hari ini, contoh: _cek Dinar 2 20-22 Des_` };
+    if (stay.checkin < today) return { intent: 'dates-past', text: `Tanggal ${fmtDay(stay.checkin)} udah lewat kak 😅 Mau cek tanggal yang mana? Contoh: _cek Dinar 2 20-22 Des_` };
     let reply = availabilityText(stay, villasNamed.length ? villasNamed : c.villas, bookings, s, now);
-    if (/survey|survei/i.test(raw) && /saya mau survey/i.test(raw)) reply = `Terima kasih, permintaan survey Anda sudah kami catat. Admin akan membalas jadwal survey dan harganya.\n\n${reply}`;
+    if (/survey|survei/i.test(raw) && /saya mau survey/i.test(raw)) reply = `Siap kak, permintaan survey-nya udah aku catat ya. Nanti aku kabarin jadwal survey sama harganya 🙏\n\n${reply}`;
     return { intent: 'dates', text: reply };
   }
   if (villasNamed.length && ASKS_DATES.test(low)) {
-    return { intent: 'dates-missing', text: `Untuk cek ${villasNamed.map((v) => v.name).join(' / ')}, kirim tanggal check-in dan check-out, contoh: _cek ${villasNamed[0].name.replace(/^villa\s+/i, '')} 20-22 Des_` };
+    return { intent: 'dates-missing', text: `Boleh kak, ${villasNamed.map((v) => v.name).join(' / ')} mau dicek buat tanggal berapa? Contoh: _cek ${villasNamed[0].name.replace(/^villa\s+/i, '')} 20-22 Des_` };
   }
 
   // 4. Villa list, payment, general info.

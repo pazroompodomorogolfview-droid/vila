@@ -26,6 +26,12 @@ Bot ini berjalan di laptop/PC dan tersambung ke nomor WhatsApp admin sebagai **p
 
 Tanpa kunci AI, pertanyaan lain tidak dibalas dan admin yang melanjutkan.
 
+**Gaya membalas seperti admin.** AI menulis seperti admin yang chat dari HP: singkat, santai, dan mengikuti gaya tamu. Tamu formal dibalas sopan, tamu gaul dibalas santai. AI paham bahasa gaul dan Gen Z (brp, spill, gaskeun, mager, wkwk, bestie, dan seterusnya), typo, campuran Inggris, serta bahasa Sunda dan Jawa. Jawaban panjang dipecah menjadi beberapa gelembung chat, dengan jeda mengetik yang wajar. Bot tidak menulis "balasan otomatis", tapi kalau tamu bertanya langsung "ini bot ya?", bot menjawab jujur bahwa ini asisten yang membantu admin.
+
+Supaya gayanya makin mirip Anda:
+- **Bot belajar dari balasan Anda sendiri.** Setiap kali Anda membalas tamu dari HP, kalimat Anda disimpan sebagai contoh gaya (40 terakhir, hanya di `bot/data/` di laptop ini). Pesan yang berisi harga, angka besar, nomor rekening, atau link tidak disimpan.
+- **Tulis gaya dan info tambahan di `bot/gaya-admin.txt`**, misalnya "panggil tamu kak", "parkir bus hanya di Zio 2", atau "hewan peliharaan boleh di Dinar 1 dan 2". AI menganggap isi file itu benar, jadi tulis hanya yang pasti. Perubahan langsung dipakai tanpa menyalakan ulang bot.
+
 **Konfirmasi DP otomatis.** Saat status sebuah reservasi diubah di panel admin menjadi *dikonfirmasi*, *lunas*, atau *batal*, bot mengirim pesan ke tamu itu dalam satu menit. Pesan hanya bisa dikirim kalau tamu pernah mengirim kode booking-nya di WhatsApp, atau nomornya tercatat di reservasi. Setelah tamu mengirim kode, nomornya otomatis disimpan di reservasi.
 
 **Admin ambil alih.** Begitu admin membalas sendiri di sebuah chat (dari HP), bot diam di chat itu selama 12 jam.
