@@ -5,8 +5,8 @@
 // Several providers, tried in this order; when one is busy, over its free limit or down, the next
 // one answers. Each needs its key in .env.local (or bot/.env); a provider without a key is skipped.
 //   ANTHROPIC_API_KEY   Claude (paid)
+//   GROQ_API_KEY        Groq, free tier: open models gpt-oss, Qwen (console.groq.com); fastest
 //   GEMINI_API_KEY      Google Gemini, free tier (aistudio.google.com)
-//   GROQ_API_KEY        Groq, free tier: open models gpt-oss, Qwen (console.groq.com)
 //   OPENROUTER_API_KEY  OpenRouter, free ":free" models: Gemma, Nemotron, GLM (openrouter.ai)
 //   OLLAMA_MODEL        Ollama on this laptop: open source, no key, no limit (ollama.com)
 // Free tiers may use the chats to improve the provider's products.
@@ -22,10 +22,10 @@ const list = (k, fallback) => (env(k) || fallback).split(',').map((m) => m.trim(
 /** Providers in the order they are tried. models: tried in order within the provider. */
 const PROVIDERS = [
   { name: 'Claude', ready: () => Boolean(env('ANTHROPIC_API_KEY') || env('ANTHROPIC_AUTH_TOKEN')), models: () => list('BOT_AI_MODEL', 'claude-opus-5-5'), ask: askClaude },
-  { name: 'Gemini', free: true, ready: () => Boolean(env('GEMINI_API_KEY')), models: () => list('BOT_GEMINI_MODEL', 'gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite'), ask: askGemini },
   { name: 'Groq', free: true, ready: () => Boolean(env('GROQ_API_KEY')), models: () => list('BOT_GROQ_MODEL', 'openai/gpt-oss-120b,qwen/qwen3.8-27b'),
     ask: (model, ...a) => askOpenAICompatible('Groq', 'https://api.groq.com/openai/v1/chat/completions', env('GROQ_API_KEY'), model, ...a) },
-  { name: 'OpenRouter', free: true, ready: () => Boolean(env('OPENROUTER_API_KEY')), models: () => list('BOT_OPENROUTER_MODEL', 'google/gemma-4-31b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free,z-ai/glm-5.3:free'),
+  { name: 'Gemini', free: true, ready: () => Boolean(env('GEMINI_API_KEY')), models: () => list('BOT_GEMINI_MODEL', 'gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite'), ask: askGemini },
+  { name: 'OpenRouter', free: true, ready: () => Boolean(env('OPENROUTER_API_KEY')), models: () => list('BOT_OPENROUTER_MODEL', 'nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-31b-it:free,z-ai/glm-5.3:free'),
     ask: (model, ...a) => askOpenAICompatible('OpenRouter', 'https://openrouter.ai/api/v1/chat/completions', env('OPENROUTER_API_KEY'), model, ...a) },
   { name: 'Ollama', free: true, ready: () => Boolean(env('OLLAMA_MODEL')), models: () => list('OLLAMA_MODEL', ''),
     ask: (model, ...a) => askOpenAICompatible('Ollama', `${(env('OLLAMA_URL') || 'http://localhost:11434').replace(/\/$/, '')}/v1/chat/completions`, '', model, ...a, 90_000) },

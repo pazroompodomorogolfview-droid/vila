@@ -70,7 +70,7 @@ Paket gratis sering penuh atau kena batas. Karena itu bot bisa memakai beberapa 
 | OpenRouter | openrouter.ai → Keys → Create Key | `OPENROUTER_API_KEY=...` | Gemma 4 31B, Nemotron 3 Ultra, GLM 5.3 (model ":free") |
 | Ollama (di laptop sendiri) | ollama.com → Download, pilih model di ollama.com/library (misalnya keluarga Gemma atau Qwen), lalu jalankan `ollama pull nama-model` di Command Prompt | `OLLAMA_MODEL=nama-model` | model apa pun yang sudah di-*pull* |
 
-Urutan pemakaiannya: Claude (kalau diisi) → Gemini → Groq → OpenRouter → Ollama. Saat bot menyala, jendelanya menulis urutan yang aktif, misalnya **🧠 Jawaban AI aktif: Gemini (gratis) → Groq (gratis) → OpenRouter (gratis)**. Setiap balasan AI dicatat bersama nama layanan yang menjawab.
+Urutan pemakaiannya: Claude (kalau diisi) → Groq (paling cepat) → Gemini → OpenRouter → Ollama. Saat bot menyala, jendelanya menulis urutan yang aktif, misalnya **🧠 Jawaban AI aktif: Groq (gratis) → Gemini (gratis) → OpenRouter (gratis)**. Setiap balasan AI dicatat bersama nama layanan yang menjawab.
 
 Catatan:
 - Batas gratis setiap layanan bisa berubah sewaktu-waktu. Groq kira-kira 100 permintaan per hari per model. OpenRouter 50 permintaan per hari untuk model gratis, dan naik menjadi 1.000 kalau Anda pernah membeli kredit minimal 10 dolar.
@@ -100,7 +100,7 @@ Untuk melepas bot: HP → WhatsApp → Perangkat tertaut → pilih perangkat bot
 ## Untuk pengembang
 
 - `replies.js`: balasan tetap dan cara membaca tanggal/villa (bisa dites tanpa WhatsApp)
-- `ai.js`: jawaban AI dengan urutan cadangan Claude → Gemini → Groq → OpenRouter → Ollama; isi website dan kalender masuk ke prompt sistem
+- `ai.js`: jawaban AI dengan urutan cadangan Claude → Groq → Gemini → OpenRouter → Ollama; isi website dan kalender masuk ke prompt sistem
 - `bot.js`: koneksi WhatsApp, batas balasan, ambil alih oleh admin, pemantauan status reservasi
 - `npm test`: tes balasan
 - Folder `bot/` tidak ikut di-deploy ke Vercel (`.vercelignore`).
