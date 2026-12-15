@@ -60,8 +60,25 @@ Hal yang perlu diketahui tentang paket gratis Gemini:
 - Ada batas pemakaian per menit dan per hari, yang bisa berubah sewaktu-waktu. Kalau batasnya habis, jendela bot menulis "batas gratis tercapai". AI berhenti menjawab sampai batasnya pulih, tapi balasan tetap (cek tanggal, kode booking, QRIS) tetap jalan.
 - Untuk memakai model Gemini lain, tambahkan `BOT_GEMINI_MODEL=nama-model`.
 
+**Cadangan gratis tambahan (disarankan): Groq dan OpenRouter**
+Paket gratis sering penuh atau kena batas. Karena itu bot bisa memakai beberapa layanan sekaligus. Kalau satu gagal, sibuk, atau kena batas, bot **otomatis memakai yang berikutnya**. Layanan yang gagal dilewati sementara (10 sampai 15 menit, atau 1 jam kalau kuncinya salah). Semuanya gratis dan cukup daftar dengan akun Google atau email, tanpa kartu kredit:
+
+| Layanan | Cara dapat kunci | Baris di `.env.local` | Model (open source) |
+|---|---|---|---|
+| Google Gemini | aistudio.google.com → Get API key | `GEMINI_API_KEY=...` | Gemini 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite |
+| Groq | console.groq.com → API Keys → Create API Key | `GROQ_API_KEY=...` | gpt-oss-120b, Qwen 3.8 27B |
+| OpenRouter | openrouter.ai → Keys → Create Key | `OPENROUTER_API_KEY=...` | Gemma 4 31B, Nemotron 3 Ultra, GLM 5.3 (model ":free") |
+| Ollama (di laptop sendiri) | ollama.com → Download, pilih model di ollama.com/library (misalnya keluarga Gemma atau Qwen), lalu jalankan `ollama pull nama-model` di Command Prompt | `OLLAMA_MODEL=nama-model` | model apa pun yang sudah di-*pull* |
+
+Urutan pemakaiannya: Claude (kalau diisi) → Gemini → Groq → OpenRouter → Ollama. Saat bot menyala, jendelanya menulis urutan yang aktif, misalnya **🧠 Jawaban AI aktif: Gemini (gratis) → Groq (gratis) → OpenRouter (gratis)**. Setiap balasan AI dicatat bersama nama layanan yang menjawab.
+
+Catatan:
+- Batas gratis setiap layanan bisa berubah sewaktu-waktu. Groq kira-kira 100 permintaan per hari per model. OpenRouter 50 permintaan per hari untuk model gratis, dan naik menjadi 1.000 kalau Anda pernah membeli kredit minimal 10 dolar.
+- Layanan gratis boleh menyimpan atau memakai isi chat untuk meningkatkan produknya. Ollama tidak, karena berjalan sepenuhnya di laptop Anda. Tapi Ollama butuh RAM besar (minimal 16 GB untuk model yang lumayan) dan jawabannya lebih lambat.
+- Nama model bisa diganti kalau layanan menghapus modelnya. Pisahkan dengan koma: `BOT_GROQ_MODEL=...`, `BOT_OPENROUTER_MODEL=...`, `BOT_GEMINI_MODEL=...`. Kalau sebuah model tidak ditemukan, jendela bot menulis "model tidak ditemukan" dan model itu dilewati.
+
 **Berbayar (opsional): Claude**
-Bila `ANTHROPIC_API_KEY=...` juga diisi (kunci dari console.anthropic.com → API Keys, perlu saldo), bot memakai Claude Opus 5.5 lebih dulu, dan Gemini menjadi cadangan kalau Claude gagal. Perkiraan biayanya sekitar Rp200 sampai Rp500 per jawaban; pemakaiannya bisa dipantau di console.anthropic.com → Usage.
+Kalau `ANTHROPIC_API_KEY=...` diisi (kunci dari console.anthropic.com → API Keys, perlu saldo), bot memakai Claude Opus 5.5 lebih dulu, dan layanan gratis menjadi cadangan. Perkiraan biayanya sekitar Rp200 sampai Rp500 per jawaban. Pemakaiannya bisa dipantau di console.anthropic.com → Usage.
 
 Apa pun AI-nya, bot membatasi 40 jawaban AI per chat per hari dan 500 per hari untuk semua chat. Batas ini bisa diubah di `.env.local`:
 ```
@@ -83,7 +100,7 @@ Untuk melepas bot: HP → WhatsApp → Perangkat tertaut → pilih perangkat bot
 ## Untuk pengembang
 
 - `replies.js`: balasan tetap dan cara membaca tanggal/villa (bisa dites tanpa WhatsApp)
-- `ai.js`: jawaban AI (Claude, lalu Gemini); isi website dan kalender masuk ke prompt sistem
+- `ai.js`: jawaban AI dengan urutan cadangan Claude → Gemini → Groq → OpenRouter → Ollama; isi website dan kalender masuk ke prompt sistem
 - `bot.js`: koneksi WhatsApp, batas balasan, ambil alih oleh admin, pemantauan status reservasi
 - `npm test`: tes balasan
 - Folder `bot/` tidak ikut di-deploy ke Vercel (`.vercelignore`).

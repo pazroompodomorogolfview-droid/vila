@@ -2,35 +2,56 @@
 // One request per answer: the website's own content (villas, facilities, FAQ, policies) and the
 // calendar go into the system prompt, so the AI answers from the same facts as the website.
 //
-// Two providers, either key in .env.local (or bot/.env):
-// - ANTHROPIC_API_KEY: Claude (paid). Used first when set.
-// - GEMINI_API_KEY: Google Gemini (free tier in Google AI Studio). Used when Claude is not set
-//   or fails. On the free tier Google may use the chats to improve its products.
+// Several providers, tried in this order; when one is busy, over its free limit or down, the next
+// one answers. Each needs its key in .env.local (or bot/.env); a provider without a key is skipped.
+//   ANTHROPIC_API_KEY   Claude (paid)
+//   GEMINI_API_KEY      Google Gemini, free tier (aistudio.google.com)
+//   GROQ_API_KEY        Groq, free tier: open models gpt-oss, Qwen (console.groq.com)
+//   OPENROUTER_API_KEY  OpenRouter, free ":free" models: Gemma, Nemotron, GLM (openrouter.ai)
+//   OLLAMA_MODEL        Ollama on this laptop: open source, no key, no limit (ollama.com)
+// Free tiers may use the chats to improve the provider's products.
 import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenAI, ApiError as GeminiError } from '@google/genai';
 import { withDefaults, VILLA_FEATURES } from '../lib/defaults.js';
 import { bookedRanges, isBlocking, todayWIB } from '../lib/availability.js';
 import { fmtDay } from './replies.js';
 
-const CLAUDE_MODEL = process.env.BOT_AI_MODEL || 'claude-opus-5-5';
-// Tried in order: when one is busy on the free tier, the next one answers.
-const GEMINI_MODELS = (process.env.BOT_GEMINI_MODEL || 'gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite').split(',').map((m) => m.trim()).filter(Boolean);
-let lastGemini = GEMINI_MODELS[0];
-const busyUntil = new Map(); // model -> ms: a busy model is skipped for 10 minutes
-const hasClaude = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
-const hasGemini = () => Boolean(process.env.GEMINI_API_KEY);
-export const aiReady = () => hasClaude() || hasGemini();
-/** The models in the order they are tried, for the startup log. */
-export const aiModels = () => [hasClaude() && CLAUDE_MODEL, hasGemini() && `${GEMINI_MODELS.join(' / ')} (gratis)`].filter(Boolean).join(', lalu ');
+const env = (k) => process.env[k] || '';
+const list = (k, fallback) => (env(k) || fallback).split(',').map((m) => m.trim()).filter(Boolean);
+
+/** Providers in the order they are tried. models: tried in order within the provider. */
+const PROVIDERS = [
+  { name: 'Claude', ready: () => Boolean(env('ANTHROPIC_API_KEY') || env('ANTHROPIC_AUTH_TOKEN')), models: () => list('BOT_AI_MODEL', 'claude-opus-5-5'), ask: askClaude },
+  { name: 'Gemini', free: true, ready: () => Boolean(env('GEMINI_API_KEY')), models: () => list('BOT_GEMINI_MODEL', 'gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite'), ask: askGemini },
+  { name: 'Groq', free: true, ready: () => Boolean(env('GROQ_API_KEY')), models: () => list('BOT_GROQ_MODEL', 'openai/gpt-oss-120b,qwen/qwen3.8-27b'),
+    ask: (model, ...a) => askOpenAICompatible('Groq', 'https://api.groq.com/openai/v1/chat/completions', env('GROQ_API_KEY'), model, ...a) },
+  { name: 'OpenRouter', free: true, ready: () => Boolean(env('OPENROUTER_API_KEY')), models: () => list('BOT_OPENROUTER_MODEL', 'google/gemma-4-31b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free,z-ai/glm-5.3:free'),
+    ask: (model, ...a) => askOpenAICompatible('OpenRouter', 'https://openrouter.ai/api/v1/chat/completions', env('OPENROUTER_API_KEY'), model, ...a) },
+  { name: 'Ollama', free: true, ready: () => Boolean(env('OLLAMA_MODEL')), models: () => list('OLLAMA_MODEL', ''),
+    ask: (model, ...a) => askOpenAICompatible('Ollama', `${(env('OLLAMA_URL') || 'http://localhost:11434').replace(/\/$/, '')}/v1/chat/completions`, '', model, ...a, 90_000) },
+];
+
+export const aiReady = () => PROVIDERS.some((p) => p.ready());
+/** The providers in the order they are tried, for the startup log. */
+export const aiModels = () => PROVIDERS.filter((p) => p.ready()).map((p) => `${p.name}${p.free ? ' (gratis)' : ''}`).join(' → ');
 /** The AI starts its reply with this when the admin should take over the chat. */
 export const HANDOFF = '[ADMIN]';
+/** A guest should not wait longer than this for all the tries together. */
+const TOTAL_MS = 50_000;
+
+/** "provider:model" -> ms: a model that was busy or over its limit is skipped for a while. */
+const resting = new Map();
+const rest = (key, minutes) => resting.set(key, Date.now() + minutes * 60e3);
+const isResting = (key) => resting.get(key) > Date.now();
 
 let claude = null;
 let gemini = null;
-const claudeApi = () => (claude ||= new Anthropic({ timeout: 60_000, maxRetries: 2 }));
-const geminiApi = () => (gemini ||= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
+const claudeApi = () => (claude ||= new Anthropic({ timeout: 40_000, maxRetries: 1 }));
+const geminiApi = () => (gemini ||= new GoogleGenAI({ apiKey: env('GEMINI_API_KEY') }));
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
+/** An error that says how long to skip the model (0 = this request only). */
+class AIError extends Error { constructor(msg, restMinutes = 10) { super(msg); this.restMinutes = restMinutes; } }
 /** The website's content as plain text (no prices: the website never shows them). */
 export function knowledge(content) {
   const c = withDefaults(content);
@@ -117,10 +138,10 @@ function turns(history) {
   return out.length && out[out.length - 1].role === 'user' ? out : null;
 }
 
-async function askClaude(conv, system, live) {
+async function askClaude(model, conv, system, live) {
   try {
     const res = await claudeApi().beta.messages.create({
-      model: CLAUDE_MODEL,
+      model,
       max_tokens: 2000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
@@ -136,39 +157,61 @@ async function askClaude(conv, system, live) {
     if (res.stop_reason === 'refusal') return null;
     return res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) console.error('AI Claude: ANTHROPIC_API_KEY salah atau tidak aktif.');
-    else if (err instanceof Anthropic.RateLimitError) console.error('AI Claude: batas pemakaian tercapai, coba lagi nanti.');
-    else if (err instanceof Anthropic.APIError) console.error(`AI Claude: error ${err.status}: ${err.message}`);
-    else console.error('AI Claude:', err?.message || err);
-    return null;
+    if (err instanceof Anthropic.AuthenticationError) throw new AIError('ANTHROPIC_API_KEY salah atau tidak aktif', 60);
+    if (err instanceof Anthropic.RateLimitError) throw new AIError('batas pemakaian tercapai', 10);
+    if (err instanceof Anthropic.APIError) throw new AIError(`error ${err.status}: ${err.message}`, err.status >= 500 ? 5 : 0);
+    throw new AIError(err?.message || String(err), 5);
   }
 }
 
-/** Free-tier models are often "busy" (503): each model gets a short wait, then the next one is tried. */
-async function askGemini(conv, system, live) {
-  const contents = conv.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] }));
-  const ready = GEMINI_MODELS.filter((m) => !(busyUntil.get(m) > Date.now()));
-  for (const model of ready.length ? ready : GEMINI_MODELS) {
-    try {
-      const res = await geminiApi().models.generateContent({
-        model, contents,
-        config: { systemInstruction: `${system}\n\n${live}`, maxOutputTokens: 4000, httpOptions: { timeout: 20_000 } },
-      });
-      if (res.text) { lastGemini = model; return res.text; }
-    } catch (err) {
-      const status = err instanceof GeminiError ? err.status : 0;
-      if (status !== 400 && model !== GEMINI_MODELS[GEMINI_MODELS.length - 1]) busyUntil.set(model, Date.now() + 10 * 60e3);
-      if (status === 429) console.error(`AI Gemini ${model}: batas gratis tercapai (per menit atau per hari).`);
-      else if ([400, 401, 403].includes(status) && /api.?key/i.test(err.message)) { console.error('AI Gemini: GEMINI_API_KEY salah atau tidak aktif.'); return null; }
-      else if (status === 503 || status === 500 || !status) console.error(`AI Gemini ${model}: sedang sibuk/lambat, mencoba model berikutnya.`);
-      else console.error(`AI Gemini ${model}: error ${status}: ${String(err.message).slice(0, 300)}`);
-    }
+async function askGemini(model, conv, system, live) {
+  try {
+    const res = await geminiApi().models.generateContent({
+      model,
+      contents: conv.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] })),
+      config: { systemInstruction: `${system}\n\n${live}`, maxOutputTokens: 4000, httpOptions: { timeout: 20_000 } },
+    });
+    return res.text || null;
+  } catch (err) {
+    const status = err instanceof GeminiError ? err.status : 0;
+    if (status === 429) throw new AIError('batas gratis tercapai', 15);
+    if ([400, 401, 403].includes(status) && /api.?key/i.test(err.message)) throw new AIError('GEMINI_API_KEY salah atau tidak aktif', 60);
+    if (status === 404) throw new AIError('model tidak ditemukan', 24 * 60);
+    throw new AIError(status ? `sedang sibuk (error ${status})` : 'sedang sibuk/lambat', 10);
   }
-  return null;
+}
+
+/** Groq, OpenRouter and Ollama share the OpenAI-style chat API. */
+async function askOpenAICompatible(provider, url, key, model, conv, system, live, timeout = 25_000) {
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(key && { Authorization: `Bearer ${key}` }) },
+      body: JSON.stringify({
+        model,
+        max_tokens: 3000,
+        messages: [{ role: 'system', content: `${system}\n\n${live}` }, ...conv.map((m) => ({ role: m.role, content: m.text }))],
+      }),
+      signal: AbortSignal.timeout(timeout),
+    });
+  } catch (err) {
+    if (provider === 'Ollama' && err?.cause?.code === 'ECONNREFUSED') throw new AIError('Ollama belum dijalankan di laptop ini', 5);
+    throw new AIError(err?.name === 'TimeoutError' ? 'terlalu lambat' : (err?.message || 'gagal tersambung'), 5);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = String(data?.error?.message || data?.error || res.statusText).slice(0, 200);
+    if (res.status === 401 || res.status === 403) throw new AIError(`kunci API salah atau tidak aktif (${msg})`, 60);
+    if (res.status === 429) throw new AIError('batas gratis tercapai', 15);
+    if (res.status === 404) throw new AIError(`model tidak ditemukan (${msg})`, 24 * 60);
+    throw new AIError(`error ${res.status}: ${msg}`, res.status >= 500 ? 10 : 0);
+  }
+  return data?.choices?.[0]?.message?.content || null;
 }
 
 /**
- * The AI's answer to the guest's latest message, or null (refusal, error, empty).
+ * The AI's answer to the guest's latest message, or null when every provider failed.
  * history: [{ role: 'user' | 'assistant', text }] oldest first, the guest's latest message last.
  * Returns { text, handoff, model }.
  */
@@ -177,13 +220,23 @@ export async function askAI(history, { content, bookings }) {
   if (!conv) return null;
   const system = `${RULES}\n\n${knowledge(content)}`;
   const live = calendar(content, bookings);
-  const tries = [hasClaude() && [CLAUDE_MODEL, askClaude], hasGemini() && ['gemini', askGemini]].filter(Boolean);
-  for (const [model, ask] of tries) {
-    let text = (await ask(conv, system, live))?.trim();
-    if (!text) continue;
-    const handoff = text.includes(HANDOFF);
-    text = text.replaceAll(HANDOFF, '').trim();
-    if (text) return { text, handoff, model: model === 'gemini' ? lastGemini : model };
+  const all = PROVIDERS.filter((p) => p.ready()).flatMap((p) => p.models().map((model) => ({ p, model, key: `${p.name}:${model}` })));
+  // Models that are resting are skipped, unless every model is resting.
+  const awake = all.filter((t) => !isResting(t.key));
+  const started = Date.now();
+  for (const { p, model, key } of awake.length ? awake : all) {
+    if (Date.now() - started > TOTAL_MS) break;
+    try {
+      let text = (await p.ask(model, conv, system, live))?.trim();
+      if (!text) continue;
+      text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim(); // reasoning some open models print
+      const handoff = text.includes(HANDOFF);
+      text = text.replaceAll(HANDOFF, '').trim();
+      if (text) return { text, handoff, model: `${p.name} ${model}` };
+    } catch (err) {
+      if (err.restMinutes) rest(key, err.restMinutes);
+      console.error(`AI ${p.name} ${model}: ${err.message}${err.restMinutes ? `, dilewati ${err.restMinutes} menit` : ''}. Mencoba berikutnya.`);
+    }
   }
   return null;
 }
