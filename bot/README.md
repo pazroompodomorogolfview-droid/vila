@@ -18,7 +18,13 @@ Bot ini berjalan di laptop/PC dan tersambung ke nomor WhatsApp admin sebagai **p
 | *admin* | "Admin akan membalas", lalu bot diam di chat itu |
 | Foto/berkas (misalnya bukti transfer) | "Sudah kami terima, admin akan mengecek" |
 
-Pesan lain tidak dibalas: admin yang melanjutkan. Bot tidak pernah menyebut harga, karena harga dikonfirmasi admin.
+**Pertanyaan lain apa pun dijawab AI** (Google Gemini gratis, atau Claude), misalnya "villa yang muat 30 orang ada?", "ada kolam renang air panas?", "dekat Taman Safari nggak?", "bisa bawa hewan?", atau "kalau batal DP-nya kembali?". AI menjawab dari isi website: villa, fasilitas, FAQ, aturan bayar & batal, wisata sekitar, dan kalender. Data itu diambil langsung dari database, jadi begitu Anda mengubah teks di panel admin, AI ikut tahu. Aturannya:
+- AI **tidak pernah menyebut harga atau nominal DP**, karena harga dikonfirmasi admin.
+- AI tidak mengarang. Kalau informasinya tidak ada di website, AI bilang admin akan memastikan.
+- Untuk soal harga, nego, refund, keluhan, bukti transfer, atau hal yang AI tidak yakin, AI membalas "admin akan segera membalas", lalu bot diam di chat itu (sama seperti *admin*).
+- AI mengingat percakapan 6 jam terakhir di chat yang sama (hanya di memori, tidak disimpan ke disk).
+
+Tanpa kunci AI, pertanyaan lain tidak dibalas dan admin yang melanjutkan.
 
 **Konfirmasi DP otomatis.** Saat status sebuah reservasi diubah di panel admin menjadi *dikonfirmasi*, *lunas*, atau *batal*, bot mengirim pesan ke tamu itu dalam satu menit. Pesan hanya bisa dikirim kalau tamu pernah mengirim kode booking-nya di WhatsApp, atau nomornya tercatat di reservasi. Setelah tamu mengirim kode, nomornya otomatis disimpan di reservasi.
 
@@ -38,6 +44,33 @@ Pesan lain tidak dibalas: admin yang melanjutkan. Bot tidak pernah menyebut harg
    Bila QR sulit di-scan, jalankan `npm start -- --kode` untuk mendapat kode 8 huruf, lalu pilih *Tautkan dengan nomor telepon* di HP.
 5. Biarkan jendela bot terbuka. Muncul tulisan **✅ Bot tersambung**.
 
+### Menyalakan jawaban AI
+
+**Gratis: Google Gemini**
+1. Buka **aistudio.google.com** dan masuk dengan akun Google.
+2. Klik **Get API key**, lalu **Create API key**, dan salin kuncinya.
+3. Buka file `.env.local` di folder proyek (`vila`) dengan Notepad, lalu tambahkan satu baris:
+   ```
+   GEMINI_API_KEY=kunci-anda
+   ```
+4. Tutup jendela bot, lalu klik dua kali `mulai-bot.bat` lagi. Muncul tulisan **🧠 Jawaban AI aktif: gemini-3.8-flash (gratis)**.
+
+Hal yang perlu diketahui tentang paket gratis Gemini:
+- Google boleh memakai isi chat (termasuk pesan tamu) untuk meningkatkan produknya. Di paket berbayar tidak.
+- Ada batas pemakaian per menit dan per hari, yang bisa berubah sewaktu-waktu. Kalau batasnya habis, jendela bot menulis "batas gratis tercapai". AI berhenti menjawab sampai batasnya pulih, tapi balasan tetap (cek tanggal, kode booking, QRIS) tetap jalan.
+- Untuk memakai model Gemini lain, tambahkan `BOT_GEMINI_MODEL=nama-model`.
+
+**Berbayar (opsional): Claude**
+Bila `ANTHROPIC_API_KEY=...` juga diisi (kunci dari console.anthropic.com → API Keys, perlu saldo), bot memakai Claude Opus 5.5 lebih dulu, dan Gemini menjadi cadangan kalau Claude gagal. Perkiraan biayanya sekitar Rp200 sampai Rp500 per jawaban; pemakaiannya bisa dipantau di console.anthropic.com → Usage.
+
+Apa pun AI-nya, bot membatasi 40 jawaban AI per chat per hari dan 500 per hari untuk semua chat. Batas ini bisa diubah di `.env.local`:
+```
+BOT_AI_PER_CHAT_DAY=40
+BOT_AI_PER_DAY=500
+```
+
+Jangan bagikan kunci-kunci itu ke siapa pun. File `.env.local` tidak ikut di-commit.
+
 Login tersimpan di `bot/data/`, jadi lain kali cukup klik `mulai-bot.bat` tanpa scan lagi. **Jangan bagikan folder `bot/data/`**: siapa pun yang memegangnya bisa membaca dan mengirim WhatsApp dari nomor admin.
 
 Supaya bot tetap jalan:
@@ -49,7 +82,8 @@ Untuk melepas bot: HP → WhatsApp → Perangkat tertaut → pilih perangkat bot
 
 ## Untuk pengembang
 
-- `replies.js`: semua isi balasan dan cara membaca tanggal/villa (bisa dites tanpa WhatsApp)
+- `replies.js`: balasan tetap dan cara membaca tanggal/villa (bisa dites tanpa WhatsApp)
+- `ai.js`: jawaban AI (Claude, lalu Gemini); isi website dan kalender masuk ke prompt sistem
 - `bot.js`: koneksi WhatsApp, batas balasan, ambil alih oleh admin, pemantauan status reservasi
 - `npm test`: tes balasan
 - Folder `bot/` tidak ikut di-deploy ke Vercel (`.vercelignore`).

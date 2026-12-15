@@ -44,7 +44,7 @@ Badge di pojok kanan atas admin menunjukkan status penyimpanan:
 
 ## Bot balasan otomatis WhatsApp (opsional)
 
-Folder `bot/` berisi bot yang membalas WhatsApp secara otomatis: cek tanggal kosong, status kode booking, info, QRIS, dan konfirmasi DP saat status diubah di admin. Bot berjalan di laptop/PC, bukan di Vercel. Bot ini **tidak resmi**, jadi nomornya bisa diblokir WhatsApp. Cara menyalakan ada di [bot/README.md](bot/README.md).
+Folder `bot/` berisi bot yang membalas WhatsApp secara otomatis: cek tanggal kosong, status kode booking, info, QRIS, konfirmasi DP saat status diubah di admin, dan pertanyaan lain lewat AI (Gemini gratis atau Claude). Bot berjalan di laptop/PC, bukan di Vercel. Bot ini **tidak resmi**, jadi nomornya bisa diblokir WhatsApp. Cara menyalakan ada di [bot/README.md](bot/README.md).
 
 ## Development lokal
 

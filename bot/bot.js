@@ -38,6 +38,7 @@ process.chdir(ROOT); // without Redis, lib/store.js reads the local .data/ folde
 const store = await import('../lib/store.js');
 const { replyTo, statusChangeText, menuText, bookingCode } = await import('./replies.js');
 const { withDefaults } = await import('../lib/defaults.js');
+const { askAI, aiReady, aiModels } = await import('./ai.js');
 
 const PAUSE_HOURS = Number(process.env.BOT_PAUSE_HOURS) || 12; // silence after the admin replies by hand
 const POLL_SECONDS = 60; // how often the admin panel's status changes are checked
@@ -55,6 +56,27 @@ function save() {
   }, 500);
 }
 const chat = (jid) => (state.chats[jid] ||= { greetedAt: 0, pausedUntil: 0, hits: [], mediaAt: 0 });
+
+/* ---------- recent conversation, for the AI (memory only, never written to disk) ---------- */
+const AI_PER_CHAT_DAY = Number(process.env.BOT_AI_PER_CHAT_DAY) || 40; // cost guard
+const AI_PER_DAY = Number(process.env.BOT_AI_PER_DAY) || 500;
+const histories = new Map();
+function remember(jid, role, text) {
+  if (!text) return;
+  const now = Date.now();
+  const h = (histories.get(jid) || []).filter((m) => now - m.at < 6 * 3600e3);
+  h.push({ role, text: text.slice(0, 2000), at: now });
+  histories.set(jid, h.slice(-14));
+}
+const aiDay = { date: '', n: 0 };
+function aiAllowed(c) {
+  const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  if (aiDay.date !== today) { aiDay.date = today; aiDay.n = 0; }
+  if (c.aiDate !== today) { c.aiDate = today; c.aiN = 0; }
+  if (aiDay.n >= AI_PER_DAY || c.aiN >= AI_PER_CHAT_DAY) return false;
+  aiDay.n++; c.aiN++;
+  return true;
+}
 
 /* ---------- data from the website ---------- */
 let contentCache = { at: 0, value: null };
@@ -98,12 +120,14 @@ async function phoneOf(msg) {
 }
 
 /** Sends like a person: "typing…" first, a pause that grows with the length, then the message. */
-async function send(jid, content) {
+async function send(jid, content, { quick = false } = {}) {
   const text = content.text || content.caption || '';
   sendingTo.set(jid, (sendingTo.get(jid) || 0) + 1);
   try {
     await sock.sendPresenceUpdate('composing', jid).catch(() => {});
-    await sleep(Math.min(1200 + text.length * 15, 4500) + Math.random() * 800);
+    // An AI answer already took a few seconds to write: no extra pause then.
+    await sleep(quick ? 400 : Math.min(1200 + text.length * 15, 4500) + Math.random() * 800);
+    remember(jid, 'assistant', text);
     const sent = await sock.sendMessage(jid, content);
     if (sent?.key?.id) { botMsgIds.add(sent.key.id); if (botMsgIds.size > 1000) botMsgIds.delete(botMsgIds.values().next().value); }
     await sock.sendPresenceUpdate('paused', jid).catch(() => {});
@@ -153,6 +177,7 @@ async function onMessage(msg) {
   if (msg.key.fromMe) {
     if (ownJids().includes(jidNormalizedUser(jid))) return onSelfCommand(jid, text);
     if (botMsgIds.has(msg.key.id) || sendingTo.get(jid)) return;
+    remember(jid, 'assistant', text);
     // The admin typed in this chat: the bot steps aside.
     chat(jid).pausedUntil = Date.now() + PAUSE_HOURS * 3600e3;
     save();
@@ -161,8 +186,13 @@ async function onMessage(msg) {
   }
 
   const c = chat(jid);
+  remember(jid, 'user', text || (media ? '[mengirim foto/berkas]' : ''));
   const [data, bookings] = await Promise.all([content(), store.listBookings()]);
-  const r = replyTo(text, { content: data, bookings });
+  let r = replyTo(text, { content: data, bookings });
+  // With the AI on, the menu answers a bare greeting only: 'halo kak, ada villa untuk 30 orang?' goes to the AI.
+  if (r?.intent === 'menu' && aiReady() && text.trim().split(/\s+/).length > 3) r = null;
+  // Same for the general info / villa list: "lokasi villa dinar 2 di mana?" gets a real answer.
+  if (['info', 'list'].includes(r?.intent) && aiReady() && text.trim().split(/\s+/).length > 4) r = null;
 
   // A booking code is linked even when the bot is silent, so the DP confirmation still reaches the guest.
   if (r?.link) {
@@ -179,6 +209,16 @@ async function onMessage(msg) {
     out = { intent: 'media', text: 'Terima kasih, kiriman Anda sudah kami terima. Admin akan mengeceknya (misalnya bukti transfer) dan membalas di chat ini 🙏' };
   }
   const firstContact = Date.now() - c.greetedAt > 24 * 3600e3;
+  // Any other question: Claude answers from the website's content and calendar.
+  if (!out && text && aiReady()) {
+    if (!aiAllowed(c)) log(`Batas jawaban AI hari ini tercapai untuk ${digits(jid)}`);
+    else {
+      await sock.sendPresenceUpdate('composing', jid).catch(() => {});
+      const ai = await askAI(histories.get(jid) || [], { content: data, bookings });
+      if (ai) out = { intent: `${ai.model}${ai.handoff ? ' → admin' : ''}`, text: ai.text, handoff: ai.handoff, quick: true };
+      else await sock.sendPresenceUpdate('paused', jid).catch(() => {});
+    }
+  }
   if (!out && firstContact) out = { intent: 'menu', text: menuText(data.settings) };
   if (!out) return; // the admin carries on the conversation
   if (out.intent === 'menu' && Date.now() - c.greetedAt < 2 * 60e3) return;
@@ -193,7 +233,7 @@ async function onMessage(msg) {
     const src = /^https?:\/\//.test(out.image) ? out.image : join(ROOT, out.image.replace(/^\/+/, ''));
     if (/^https?:/.test(src) || existsSync(src)) await send(jid, { image: { url: src }, caption: out.caption });
     else await send(jid, { text: out.caption });
-  } else await send(jid, { text: out.text });
+  } else await send(jid, { text: out.text }, { quick: out.quick });
   log(`Balas ${digits(jid)} (${out.intent})`);
 }
 
@@ -253,6 +293,7 @@ async function connect() {
     }
     if (connection === 'open') {
       log(`✅ Bot tersambung sebagai ${digits(sock.user.id)}. Bot ${state.enabled ? 'AKTIF' : 'MATI (ketik "bot on" di chat ke diri sendiri)'}.`);
+      log(aiReady() ? `🧠 Jawaban AI aktif: ${aiModels()}.` : '🧠 Jawaban AI belum aktif: isi GEMINI_API_KEY (gratis) atau ANTHROPIC_API_KEY di file .env.local (lihat bot/README.md).');
       if (!store.HAS_REDIS) log('⚠️  Belum ada kunci Upstash Redis: bot membaca data lokal .data/, bukan data website online. Lihat bot/README.md.');
     }
     if (connection === 'close') {
