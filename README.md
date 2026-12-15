@@ -42,6 +42,10 @@ Badge di pojok kanan atas admin menunjukkan status penyimpanan:
 
 **Setelah tayang:** daftarkan situs di [Google Search Console](https://search.google.com/search-console) dan kirim `https://<domain>/sitemap.xml`. Buat juga **Google Business Profile** agar muncul di Google Maps.
 
+## Bot balasan otomatis WhatsApp (opsional)
+
+Folder `bot/` berisi bot yang membalas WhatsApp secara otomatis: cek tanggal kosong, status kode booking, info, QRIS, dan konfirmasi DP saat status diubah di admin. Bot berjalan di laptop/PC, bukan di Vercel. Bot ini **tidak resmi**, jadi nomornya bisa diblokir WhatsApp. Cara menyalakan ada di [bot/README.md](bot/README.md).
+
 ## Development lokal
 
 Butuh Node.js 22 atau lebih baru.

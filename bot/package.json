@@ -1,0 +1,19 @@
+{
+  "name": "villapuncak-paz-wa-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bot balasan otomatis WhatsApp villapuncak_paz (jalan di laptop/PC).",
+  "type": "module",
+  "scripts": {
+    "start": "node bot.js",
+    "test": "node test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "baileys": "^7.2.2",
+    "pino": "^10.4.0",
+    "qrcode-terminal": "^0.12.0"
+  }
+}

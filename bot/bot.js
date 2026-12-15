@@ -1,0 +1,291 @@
+// Bot balasan otomatis WhatsApp villapuncak_paz. Jalankan di laptop/PC: `npm start` di folder bot/.
+//
+// - Tersambung sebagai "perangkat tertaut" ke nomor WhatsApp admin (seperti WhatsApp Web), jadi
+//   admin tetap bisa membalas dari HP seperti biasa.
+// - Membalas: menu, cek tanggal kosong, kode booking, daftar villa, info, QRIS (lihat replies.js).
+// - Saat admin membalas sendiri di sebuah chat, bot diam di chat itu selama 12 jam.
+// - Saat admin mengubah status di panel admin (dikonfirmasi / lunas / batal), tamu yang pernah
+//   mengirim kode booking-nya (atau yang nomornya tercatat) mendapat pesan otomatis.
+// - Perintah di chat "Kirim pesan ke diri sendiri": bot off · bot on · bot status.
+//
+// Tidak resmi (WhatsApp Web lewat Baileys): WhatsApp dapat memblokir nomor yang dipakai bot.
+// Bot hanya membalas pesan masuk, tidak pernah mengirim pesan massal.
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import makeWASocket, {
+  useMultiFileAuthState, makeCacheableSignalKeyStore, fetchLatestBaileysVersion, DisconnectReason, Browsers,
+  normalizeMessageContent, isJidGroup, isJidBroadcast, isJidNewsletter, isJidStatusBroadcast, isLidUser, isPnUser, jidNormalizedUser,
+} from 'baileys';
+import pino from 'pino';
+import qrcode from 'qrcode-terminal';
+
+const BOT_DIR = resolve(fileURLToPath(new URL('.', import.meta.url)));
+const ROOT = resolve(BOT_DIR, '..');
+const DATA = join(BOT_DIR, 'data');
+const AUTH = join(DATA, 'auth');
+const STATE_FILE = join(DATA, 'state.json');
+
+// Same env files as the website's local server: .env.local holds the Upstash Redis keys.
+for (const f of [join(BOT_DIR, '.env'), join(ROOT, '.env.local'), join(ROOT, '.env')]) {
+  if (!existsSync(f)) continue;
+  for (const line of readFileSync(f, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m && m[2] && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+}
+process.chdir(ROOT); // without Redis, lib/store.js reads the local .data/ folder of the website
+const store = await import('../lib/store.js');
+const { replyTo, statusChangeText, menuText, bookingCode } = await import('./replies.js');
+const { withDefaults } = await import('../lib/defaults.js');
+
+const PAUSE_HOURS = Number(process.env.BOT_PAUSE_HOURS) || 12; // silence after the admin replies by hand
+const POLL_SECONDS = 60; // how often the admin panel's status changes are checked
+const log = (...a) => console.log(new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta' }), ...a);
+
+/* ---------- state (data/state.json) ---------- */
+mkdirSync(DATA, { recursive: true });
+const state = Object.assign({ enabled: true, chats: {}, links: {}, seen: null }, existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, 'utf8')) : {});
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    writeFileSync(`${STATE_FILE}.tmp`, JSON.stringify(state, null, 2));
+    renameSync(`${STATE_FILE}.tmp`, STATE_FILE);
+  }, 500);
+}
+const chat = (jid) => (state.chats[jid] ||= { greetedAt: 0, pausedUntil: 0, hits: [], mediaAt: 0 });
+
+/* ---------- data from the website ---------- */
+let contentCache = { at: 0, value: null };
+async function content() {
+  if (Date.now() - contentCache.at > 60e3) contentCache = { at: Date.now(), value: withDefaults(await store.getContent()) };
+  return contentCache.value;
+}
+
+/** Saves the guest's number on the booking (admin → Reservasi → WhatsApp), when it has none yet. */
+async function savePhone(bookingId, phone) {
+  if (!phone) return;
+  try {
+    await store.withBookingLock(async () => {
+      const b = await store.getBooking(bookingId);
+      if (!b || b.phone) return;
+      b.phone = phone;
+      b.updatedAt = new Date().toISOString();
+      await store.putBooking(b);
+    });
+    log(`Nomor ${phone} disimpan di reservasi ${bookingId.slice(0, 8).toUpperCase()}`);
+  } catch (err) { log('Gagal menyimpan nomor tamu:', err.message); }
+}
+
+/* ---------- WhatsApp ---------- */
+let sock = null;
+const botMsgIds = new Set(); // messages the bot sent itself (not the admin typing)
+const sendingTo = new Map(); // jid -> number of bot messages in flight
+const globalHits = [];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const digits = (jid) => String(jid || '').split('@')[0].split(':')[0];
+const ownJids = () => [sock?.user?.id && jidNormalizedUser(sock.user.id), sock?.user?.lid && jidNormalizedUser(sock.user.lid)].filter(Boolean);
+
+/** The guest's phone number (08…) from a chat id, which may be a privacy id (@lid). */
+async function phoneOf(msg) {
+  const jid = msg.key.remoteJid;
+  let pn = isPnUser(jid) ? jid : isPnUser(msg.key.remoteJidAlt) ? msg.key.remoteJidAlt : null;
+  if (!pn && isLidUser(jid)) pn = await sock.signalRepository?.lidMapping?.getPNForLID(jid).catch(() => null);
+  const d = pn && digits(pn);
+  return d ? `0${d.replace(/^62/, '')}` : '';
+}
+
+/** Sends like a person: "typing…" first, a pause that grows with the length, then the message. */
+async function send(jid, content) {
+  const text = content.text || content.caption || '';
+  sendingTo.set(jid, (sendingTo.get(jid) || 0) + 1);
+  try {
+    await sock.sendPresenceUpdate('composing', jid).catch(() => {});
+    await sleep(Math.min(1200 + text.length * 15, 4500) + Math.random() * 800);
+    const sent = await sock.sendMessage(jid, content);
+    if (sent?.key?.id) { botMsgIds.add(sent.key.id); if (botMsgIds.size > 1000) botMsgIds.delete(botMsgIds.values().next().value); }
+    await sock.sendPresenceUpdate('paused', jid).catch(() => {});
+  } finally {
+    setTimeout(() => sendingTo.set(jid, Math.max(0, (sendingTo.get(jid) || 1) - 1)), 3000);
+  }
+}
+
+/** At most 6 replies per chat per 10 minutes and 20 per minute overall. */
+function allowed(c) {
+  const now = Date.now();
+  c.hits = c.hits.filter((t) => now - t < 10 * 60e3);
+  while (globalHits.length && now - globalHits[0] > 60e3) globalHits.shift();
+  if (c.hits.length >= 6 || globalHits.length >= 20) return false;
+  c.hits.push(now); globalHits.push(now);
+  return true;
+}
+
+function textOf(message) {
+  const m = normalizeMessageContent(message) || {};
+  return {
+    text: m.conversation || m.extendedTextMessage?.text || m.imageMessage?.caption || m.videoMessage?.caption || m.documentMessage?.caption || m.documentWithCaptionMessage?.message?.documentMessage?.caption || '',
+    media: Boolean(m.imageMessage || m.documentMessage || m.documentWithCaptionMessage),
+    control: Boolean(m.protocolMessage || m.reactionMessage),
+  };
+}
+
+async function onSelfCommand(jid, text) {
+  const cmd = text.trim().toLowerCase();
+  if (!/^bot\s+(on|off|status)$/.test(cmd)) return;
+  if (cmd === 'bot on') state.enabled = true;
+  if (cmd === 'bot off') state.enabled = false;
+  save();
+  const paused = Object.values(state.chats).filter((c) => c.pausedUntil > Date.now()).length;
+  await send(jid, { text: `🤖 Bot ${state.enabled ? '*AKTIF*' : '*MATI*'}.\nChat yang sedang ditangani admin (bot diam): ${paused}.\nPerintah: bot on · bot off · bot status` });
+  log(`Perintah dari admin: ${cmd}`);
+}
+
+async function onMessage(msg) {
+  const jid = msg.key.remoteJid;
+  if (!jid || isJidGroup(jid) || isJidBroadcast(jid) || isJidStatusBroadcast(jid) || isJidNewsletter(jid)) return;
+  const sentAt = Number(msg.messageTimestamp || 0) * 1000;
+  if (sentAt && Date.now() - sentAt > 5 * 60e3) return; // old messages (history sync, reconnect)
+  const { text, media, control } = textOf(msg.message);
+  if (control && !text) return;
+
+  if (msg.key.fromMe) {
+    if (ownJids().includes(jidNormalizedUser(jid))) return onSelfCommand(jid, text);
+    if (botMsgIds.has(msg.key.id) || sendingTo.get(jid)) return;
+    // The admin typed in this chat: the bot steps aside.
+    chat(jid).pausedUntil = Date.now() + PAUSE_HOURS * 3600e3;
+    save();
+    log(`Admin membalas ${digits(jid)}: bot diam di chat ini ${PAUSE_HOURS} jam`);
+    return;
+  }
+
+  const c = chat(jid);
+  const [data, bookings] = await Promise.all([content(), store.listBookings()]);
+  const r = replyTo(text, { content: data, bookings });
+
+  // A booking code is linked even when the bot is silent, so the DP confirmation still reaches the guest.
+  if (r?.link) {
+    state.links[r.link] = jid;
+    save();
+    const b = bookings.find((x) => x.id === r.link);
+    if (b && !b.phone) phoneOf(msg).then((p) => savePhone(b.id, p));
+  }
+  if (!state.enabled || c.pausedUntil > Date.now()) return;
+
+  let out = r;
+  if (!out && media && Date.now() - c.mediaAt > 30 * 60e3) {
+    c.mediaAt = Date.now();
+    out = { intent: 'media', text: 'Terima kasih, kiriman Anda sudah kami terima. Admin akan mengeceknya (misalnya bukti transfer) dan membalas di chat ini 🙏' };
+  }
+  const firstContact = Date.now() - c.greetedAt > 24 * 3600e3;
+  if (!out && firstContact) out = { intent: 'menu', text: menuText(data.settings) };
+  if (!out) return; // the admin carries on the conversation
+  if (out.intent === 'menu' && Date.now() - c.greetedAt < 2 * 60e3) return;
+  if (!allowed(c)) return log(`Batas balasan tercapai untuk ${digits(jid)}`);
+
+  if (out.intent === 'menu') c.greetedAt = Date.now();
+  else if (firstContact) { c.greetedAt = Date.now(); out = { ...out, text: out.text && `Halo, ini balasan otomatis *${data.settings.siteName}* 🙏\n\n${out.text}` }; }
+  if (out.handoff) c.pausedUntil = Date.now() + PAUSE_HOURS * 3600e3;
+  save();
+
+  if (out.image) {
+    const src = /^https?:\/\//.test(out.image) ? out.image : join(ROOT, out.image.replace(/^\/+/, ''));
+    if (/^https?:/.test(src) || existsSync(src)) await send(jid, { image: { url: src }, caption: out.caption });
+    else await send(jid, { text: out.caption });
+  } else await send(jid, { text: out.text });
+  log(`Balas ${digits(jid)} (${out.intent})`);
+}
+
+/* ---------- admin panel status changes → message to the guest ---------- */
+async function pollStatuses() {
+  let bookings;
+  try { bookings = await store.listBookings(); } catch (err) { return log('Gagal membaca reservasi:', err.message); }
+  const first = !state.seen;
+  state.seen ||= {};
+  const s = (await content()).settings;
+  for (const b of bookings) {
+    const prev = state.seen[b.id];
+    state.seen[b.id] = b.status;
+    if (first || prev === undefined || prev === b.status || !state.enabled || !sock?.user) continue;
+    const text = statusChangeText(b, s);
+    const target = state.links[b.id] || (b.phone && `62${b.phone.replace(/\D/g, '').replace(/^(62|0)/, '')}@s.whatsapp.net`);
+    const fresh = !b.updatedAt || Date.now() - Date.parse(b.updatedAt) < 3 * 864e5;
+    if (!text || !target || !fresh) continue;
+    try { await send(target, { text }); log(`Status ${b.status} dikirim ke tamu ${bookingCode(b)}`); }
+    catch (err) { log(`Gagal mengirim status ${bookingCode(b)}:`, err.message); }
+  }
+  const ids = new Set(bookings.map((b) => b.id));
+  for (const id of Object.keys(state.seen)) if (!ids.has(id)) { delete state.seen[id]; delete state.links[id]; }
+  save();
+}
+
+/* ---------- connection ---------- */
+const usePairingCode = process.argv.includes('--kode');
+let pairingAsked = false;
+
+async function connect() {
+  const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH);
+  const logger = pino({ level: 'silent' });
+  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  sock = makeWASocket({
+    ...(version && { version }),
+    auth: { creds: auth.creds, keys: makeCacheableSignalKeyStore(auth.keys, logger) },
+    logger,
+    browser: Browsers.windows('Desktop'),
+    markOnlineOnConnect: false, // the admin's phone keeps getting notifications
+    syncFullHistory: false,
+  });
+  sock.ev.on('creds.update', saveCreds);
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (qr && !auth.creds.registered) {
+      if (usePairingCode && !pairingAsked) {
+        pairingAsked = true;
+        const s = (await content()).settings;
+        const number = (process.env.BOT_PHONE || s.whatsapp).replace(/\D/g, '');
+        const code = await sock.requestPairingCode(number);
+        log(`Kode tautan untuk ${number}: ${code}`);
+        log('Di HP: WhatsApp → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon, lalu masukkan kode di atas.');
+      } else if (!usePairingCode) {
+        console.log('\nScan QR ini dari HP: WhatsApp → Perangkat tertaut → Tautkan perangkat\n');
+        qrcode.generate(qr, { small: true });
+      }
+    }
+    if (connection === 'open') {
+      log(`✅ Bot tersambung sebagai ${digits(sock.user.id)}. Bot ${state.enabled ? 'AKTIF' : 'MATI (ketik "bot on" di chat ke diri sendiri)'}.`);
+      if (!store.HAS_REDIS) log('⚠️  Belum ada kunci Upstash Redis: bot membaca data lokal .data/, bukan data website online. Lihat bot/README.md.');
+    }
+    if (connection === 'close') {
+      const code = lastDisconnect?.error?.output?.statusCode;
+      if (code === DisconnectReason.loggedOut) {
+        rmSync(AUTH, { recursive: true, force: true });
+        log('Perangkat dilepas dari WhatsApp. Jalankan lagi `npm start` lalu scan QR baru.');
+        process.exit(1);
+      }
+      if (code === DisconnectReason.connectionReplaced) {
+        log('Bot dibuka di jendela lain. Tutup salah satunya: jendela ini berhenti.');
+        process.exit(2); // mulai-bot.bat does not restart on 2
+      }
+      log('Koneksi terputus, menyambung ulang…');
+      setTimeout(connect, code === DisconnectReason.restartRequired ? 0 : 5000);
+    }
+  });
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    for (const msg of messages) {
+      if (type !== 'notify' && !msg.key.fromMe) continue;
+      try { await onMessage(msg); } catch (err) { log('Gagal memproses pesan:', err.message); }
+    }
+  });
+}
+
+await connect();
+await pollStatuses();
+setInterval(pollStatuses, POLL_SECONDS * 1000);
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    clearTimeout(saveTimer);
+    writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+    log('Bot berhenti.');
+    process.exit(0);
+  });
+}
