@@ -21,7 +21,7 @@ Bot ini berjalan di laptop/PC dan tersambung ke nomor WhatsApp admin sebagai **p
 **Pertanyaan lain apa pun dijawab AI** (Google Gemini gratis, atau Claude), misalnya "villa yang muat 30 orang ada?", "ada kolam renang air panas?", "dekat Taman Safari nggak?", "bisa bawa hewan?", atau "kalau batal DP-nya kembali?". AI menjawab dari isi website: villa, fasilitas, FAQ, aturan bayar & batal, wisata sekitar, dan kalender. Data itu diambil langsung dari database, jadi begitu Anda mengubah teks di panel admin, AI ikut tahu. Aturannya:
 - AI **tidak pernah menyebut harga atau nominal DP**, karena harga dikonfirmasi admin.
 - AI tidak mengarang. Kalau informasinya tidak ada di website, AI bilang admin akan memastikan.
-- Untuk soal harga, nego, refund, keluhan, bukti transfer, atau hal yang AI tidak yakin, AI membalas "admin akan segera membalas", lalu bot diam di chat itu (sama seperti *admin*).
+- Untuk soal harga, nego, refund, keluhan, bukti transfer, atau hal yang AI tidak yakin, AI membalas "aku cek dulu ya kak" dan **tetap menjawab pertanyaan lain** di chat itu. Kalau `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` diisi di `.env.local` (nilainya sama dengan yang di Vercel), Anda mendapat pemberitahuan Telegram "chat butuh admin" beserta tombol untuk membuka chatnya. Bot baru diam setelah Anda sendiri membalas dari HP.
 - AI mengingat percakapan 6 jam terakhir di chat yang sama (hanya di memori, tidak disimpan ke disk).
 
 Tanpa kunci AI, pertanyaan lain tidak dibalas dan admin yang melanjutkan.

@@ -123,6 +123,25 @@ async function savePhone(bookingId, phone) {
   } catch (err) { log('Gagal menyimpan nomor tamu:', err.message); }
 }
 
+/* ---------- "this chat needs you" on Telegram (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID) ---------- */
+async function alertAdmin(jid, msg, text, c) {
+  const token = process.env.TELEGRAM_BOT_TOKEN, chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chatId) return;
+  if (Date.now() - (c.alertedAt || 0) < 10 * 60e3) return; // at most one alert per chat per 10 minutes
+  c.alertedAt = Date.now();
+  const phone = await phoneOf(msg).catch(() => '');
+  const who = msg.pushName || phone || digits(jid);
+  const body = `💬 Chat WhatsApp butuh admin\nDari: ${who}${phone ? ` (${phone})` : ''}\nPesan: ${text.slice(0, 500)}\n\nBot sudah membalas "aku cek dulu" dan tetap menjawab pertanyaan lain sampai Anda membalas dari HP.`;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: body, ...(phone && { reply_markup: { inline_keyboard: [[{ text: 'Buka chat WhatsApp', url: `https://wa.me/62${phone.replace(/^0/, '')}` }]] } }) }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) log('Telegram gagal:', res.status);
+  } catch (err) { log('Telegram gagal:', err?.name || 'error'); } // the URL holds the token: never logged
+}
+
 /* ---------- WhatsApp ---------- */
 let sock = null;
 const botMsgIds = new Set(); // messages the bot sent itself (not the admin typing)
@@ -256,7 +275,13 @@ async function onMessage(msg) {
 
   if (out.intent === 'menu') c.greetedAt = Date.now();
   else if (firstContact) c.greetedAt = Date.now();
-  if (out.handoff) { c.pausedUntil = Date.now() + PAUSE_HOURS * 3600e3; c.pauseReason = `diserahkan ke admin (${out.intent})`; log(`Chat ${digits(jid)} diserahkan ke admin: bot diam ${PAUSE_HOURS} jam (ketik "bot reset" di chat ke diri sendiri untuk mengaktifkan lagi)`); }
+  // Handed to the admin: the bot keeps answering other questions, and the admin is told
+  // (Telegram, if set up). The bot only goes quiet once the admin replies from the phone.
+  if (out.intent === 'admin') { c.pausedUntil = Date.now() + 30 * 60e3; c.pauseReason = 'tamu minta bicara dengan admin'; }
+  if (out.handoff) {
+    log(`Chat ${digits(jid)} butuh admin: "${text.slice(0, 80).replace(/\n/g, ' ')}"`);
+    alertAdmin(jid, msg, text, c);
+  }
   save();
 
   if (out.image) {
@@ -268,7 +293,7 @@ async function onMessage(msg) {
     const parts = bubbles.length > 3 ? [...bubbles.slice(0, 2), bubbles.slice(2).join('\n\n')] : bubbles;
     for (const [i, part] of parts.entries()) await send(jid, { text: part }, { spent: i ? 0 : out.spent });
   } else await send(jid, { text: out.text });
-  log(`Balas ${digits(jid)} (${out.intent})`);
+  log(`Balas ${digits(jid)} (${out.intent}): ${(out.text || out.caption || '').slice(0, 120).replace(/\n/g, ' ')}`);
 }
 
 /* ---------- admin panel status changes → message to the guest ---------- */
