@@ -10,7 +10,7 @@
 //
 // Tidak resmi (WhatsApp Web lewat Baileys): WhatsApp dapat memblokir nomor yang dipakai bot.
 // Bot hanya membalas pesan masuk, tidak pernah mengirim pesan massal.
-import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, rmSync, appendFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import makeWASocket, {
@@ -42,10 +42,19 @@ const { askAI, aiReady, aiModels } = await import('./ai.js');
 
 const PAUSE_HOURS = Number(process.env.BOT_PAUSE_HOURS) || 12; // silence after the admin replies by hand
 const POLL_SECONDS = 60; // how often the admin panel's status changes are checked
-const log = (...a) => console.log(new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta' }), ...a);
+const LOG_FILE = join(DATA, 'bot.log');
+const stamp = () => new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' });
+function log(...a) {
+  console.log(new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta' }), ...a);
+  try { appendFileSync(LOG_FILE, `${stamp()} ${a.join(' ')}\n`); } catch { /* the log is a convenience */ }
+}
+// The AI module writes its errors with console.error: those go to the log file too.
+const consoleError = console.error.bind(console);
+console.error = (...a) => { consoleError(...a); try { appendFileSync(LOG_FILE, `${stamp()} ${a.join(' ')}\n`); } catch { /* ignore */ } };
 
 /* ---------- state (data/state.json) ---------- */
 mkdirSync(DATA, { recursive: true });
+try { if (statSync(join(DATA, 'bot.log')).size > 2e6) renameSync(join(DATA, 'bot.log'), join(DATA, 'bot.old.log')); } catch { /* no log yet */ }
 const state = Object.assign({ enabled: true, chats: {}, links: {}, seen: null }, existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, 'utf8')) : {});
 let saveTimer = null;
 function save() {
@@ -172,12 +181,13 @@ function textOf(message) {
 
 async function onSelfCommand(jid, text) {
   const cmd = text.trim().toLowerCase();
-  if (!/^bot\s+(on|off|status)$/.test(cmd)) return;
+  if (!/^bot\s+(on|off|status|reset)$/.test(cmd)) return;
   if (cmd === 'bot on') state.enabled = true;
   if (cmd === 'bot off') state.enabled = false;
+  if (cmd === 'bot reset') for (const c of Object.values(state.chats)) { c.pausedUntil = 0; delete c.pauseReason; }
   save();
   const paused = Object.values(state.chats).filter((c) => c.pausedUntil > Date.now()).length;
-  await send(jid, { text: `🤖 Bot ${state.enabled ? '*AKTIF*' : '*MATI*'}.\nChat yang sedang ditangani admin (bot diam): ${paused}.\nPerintah: bot on · bot off · bot status` });
+  await send(jid, { text: `🤖 Bot ${state.enabled ? '*AKTIF*' : '*MATI*'}.\nChat yang sedang ditangani admin (bot diam): ${paused}.\nPerintah: bot on · bot off · bot status · bot reset (aktifkan lagi semua chat yang diam)` });
   log(`Perintah dari admin: ${cmd}`);
 }
 
@@ -196,12 +206,14 @@ async function onMessage(msg) {
     learnStyle(text);
     // The admin typed in this chat: the bot steps aside.
     chat(jid).pausedUntil = Date.now() + PAUSE_HOURS * 3600e3;
+    chat(jid).pauseReason = 'admin membalas dari HP';
     save();
     log(`Admin membalas ${digits(jid)}: bot diam di chat ini ${PAUSE_HOURS} jam`);
     return;
   }
 
   const c = chat(jid);
+  log(`Pesan masuk dari ${digits(jid)}: ${(text || (media ? '[foto/berkas]' : '')).slice(0, 80).replace(/\n/g, ' ')}`);
   remember(jid, 'user', text || (media ? '[mengirim foto/berkas]' : ''));
   const [data, bookings] = await Promise.all([content(), store.listBookings()]);
   let r = replyTo(text, { content: data, bookings });
@@ -217,7 +229,8 @@ async function onMessage(msg) {
     const b = bookings.find((x) => x.id === r.link);
     if (b && !b.phone) phoneOf(msg).then((p) => savePhone(b.id, p));
   }
-  if (!state.enabled || c.pausedUntil > Date.now()) return;
+  if (!state.enabled) return log(`Pesan dari ${digits(jid)} tidak dibalas: bot MATI (ketik "bot on")`);
+  if (c.pausedUntil > Date.now()) return log(`Pesan dari ${digits(jid)} tidak dibalas: chat sedang ditangani admin (${c.pauseReason || 'diam'}, ${Math.round((c.pausedUntil - Date.now()) / 60e3)} menit lagi)`);
 
   let out = r;
   if (!out && media && Date.now() - c.mediaAt > 30 * 60e3) {
@@ -237,13 +250,13 @@ async function onMessage(msg) {
     }
   }
   if (!out && firstContact) out = { intent: 'menu', text: menuText(data.settings) };
-  if (!out) return; // the admin carries on the conversation
+  if (!out) return log(`Pesan dari ${digits(jid)} tidak dibalas: tidak ada jawaban (AI gagal atau pesan tidak dikenali)`);
   if (out.intent === 'menu' && Date.now() - c.greetedAt < 2 * 60e3) return;
   if (!allowed(c)) return log(`Batas balasan tercapai untuk ${digits(jid)}`);
 
   if (out.intent === 'menu') c.greetedAt = Date.now();
   else if (firstContact) c.greetedAt = Date.now();
-  if (out.handoff) c.pausedUntil = Date.now() + PAUSE_HOURS * 3600e3;
+  if (out.handoff) { c.pausedUntil = Date.now() + PAUSE_HOURS * 3600e3; c.pauseReason = `diserahkan ke admin (${out.intent})`; log(`Chat ${digits(jid)} diserahkan ke admin: bot diam ${PAUSE_HOURS} jam (ketik "bot reset" di chat ke diri sendiri untuk mengaktifkan lagi)`); }
   save();
 
   if (out.image) {

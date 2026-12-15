@@ -40,6 +40,9 @@ Supaya gayanya makin mirip Anda:
 - `bot off`: bot berhenti membalas siapa pun
 - `bot on`: bot aktif lagi
 - `bot status`: cek apakah bot aktif
+- `bot reset`: aktifkan lagi semua chat yang sedang diam (setelah diserahkan ke admin atau setelah Anda membalas dari HP)
+
+Semua kejadian (pesan masuk, balasan, alasan tidak membalas, error AI) dicatat di `bot/data/bot.log`.
 
 ## Cara menyalakan
 
